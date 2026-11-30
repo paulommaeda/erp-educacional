@@ -85,7 +85,15 @@ try{
     $target->query("INSERT INTO {$p}blobs(payload) VALUES (NULL)");
     backupCheck($target->insert_id===25,'próximo identificador da origem preservado');$target->close();
     backupReject(fn()=>$service->restore($dbOnly['id'],$password,$names[0],'',''),'precisa estar vazio');
-    $r=$service->restore($dbOnly['id'],$password,$names[1],'','');
+    $code=$service->verificationCode($dbOnly['id'],$password);
+    $foreignSalt=static fn($salt,$scheme)=>$scheme==='auth'?$salt.'-outra-instalacao':$salt;
+    add_filter('salt',$foreignSalt,10,2);
+    try{
+        backupReject(fn()=>$service->import($zipDb,$password),'assinatura não corresponde');
+        backupCheck($service->import($zipDb,$password,$code)['id']===$dbOnly['id'],'importação entre instalações com as chaves independentes');
+        backupReject(fn()=>$service->restore($dbOnly['id'],$password,$names[1],'',''),'assinatura não corresponde');
+        $r=$service->restore($dbOnly['id'],$password,$names[1],'','',$code);
+    }finally{remove_filter('salt',$foreignSalt,10);}
     $target=SiteDatabase::connect($names[1],DB_USER,DB_PASSWORD);
     backupCheck($r['pasta']===null&&$target->query("SELECT id FROM {$p}legado")->fetch_row()[0]==='17'&&$target->query("SELECT termo_snapshot FROM $contracts")->fetch_row()[0]==='TERMO POSTERIOR','backup somente banco restaura a segunda versão');$target->close();
     $connection->query('SET foreign_key_checks=0');$connection->query("UPDATE $contracts SET idmatricula=9999");$connection->query('SET foreign_key_checks=1');
@@ -96,7 +104,7 @@ try{
     require_once ABSPATH.'wp-admin/includes/template.php';
     wp_set_current_user(get_users(['role'=>'administrator','number'=>1])[0]->ID);
     ob_start();Backups::screen();$screen=ob_get_clean();
-    backupCheck(str_contains($screen,'Somente banco de dados')&&str_contains($screen,'Baixar ZIP')&&str_contains($screen,'Restaurar e conferir no destino'),'fluxo administrativo do WordPress');
+    backupCheck(str_contains($screen,'Somente banco de dados')&&str_contains($screen,'Baixar ZIP')&&str_contains($screen,'Restaurar e conferir no destino')&&str_contains($screen,'Gerar código de verificação'),'fluxo administrativo do WordPress');
 }finally{
     $wpdb->prefix=$original;
     $connection->query('SET foreign_key_checks=0');
