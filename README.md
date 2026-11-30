@@ -1,4 +1,4 @@
-# ERP Educacional - 0.19.66
+# ERP Educacional - 0.19.67
 
 Em **Matrículas → Checklist de matrículas**, consulte as etapas por período letivo, turma, nome ou RA. Os checks indicam a matrícula, o envio dos documentos aplicáveis, a entrega dos convites de acesso, a confirmação de senha no primeiro acesso e a assinatura do contrato. Convites e confirmações de senha são conferidos para o aluno e os responsáveis acadêmico e financeiro.
 
@@ -151,7 +151,7 @@ Se a matrícula foi cadastrada incorretamente, depois de excluir seus lançament
 
 ## Integração Educbank
 
-Em **Configurações → Educbank**, configure tenant/token por coligada e ambiente, plano contratado, período e série de cada turma. A integração começa desativada em sandbox. Cria a matrícula antes das faturas; preserva aluno, RA, responsável financeiro, CNPJ, bolsas e pontualidade. Há fila, retentativas e inclusão dos cadastros existentes por período.
+Em **Configurações → Educbank**, configure tenant/token por coligada e ambiente, plano contratado, período e série de cada turma. A assinatura do contrato libera o envio automático da matrícula e das faturas. A fila gera as parcelas que estiverem pendentes no contrato assinado e cria as faturas após a confirmação da matrícula no Educbank. A integração começa desativada em sandbox e permite incluir cadastros existentes por período.
 
 Para receber pagamentos, abra **Retorno de pagamentos → Ativar retorno e configurar webhook** no ambiente correto. O ERP confirma cada pagamento pela API e registra uma baixa com valor efetivamente pago, data, forma, descontos e encargos. Reenvios não duplicam dinheiro; há consulta periódica de recuperação, histórico e reprocessamento. A primeira parcela paga promove a matrícula reservada para cursando e libera o recibo.
 

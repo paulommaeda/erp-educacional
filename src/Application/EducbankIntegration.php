@@ -20,7 +20,7 @@ final class EducbankIntegration
     public function listing(int $page=1,string $status=''):array
     {
         Access::requireAdmin();$s=Settings::read(Coligadas::current());$args=$this->scope($s,Coligadas::current());$where='q.codcoligada=%d AND q.ambiente=%s AND q.tenant=%s';
-        if($status!==''){if(!in_array($status,['pendente','sincronizado','erro','revisao','ignorado'],true))throw new RuleViolation('Filtro inválido.');$where.=' AND q.status=%s';$args[]=$status;}
+        if($status!==''){if(!in_array($status,['pendente','sincronizado','erro','revisao','ignorado',EducbankOutbox::WAITING_SIGNATURE],true))throw new RuleViolation('Filtro inválido.');$where.=' AND q.status=%s';$args[]=$status;}
         $page=max(1,min(100000,$page));$q=$this->db->table('educbank_fila');$total=(int)$this->db->row("SELECT COUNT(*) AS n FROM $q q WHERE $where",$args)['n'];$args[]=($page-1)*20;
         $rows=$this->db->rows("SELECT q.*,a.ra,p.nome AS aluno FROM $q q JOIN ".$this->db->table('matriculas').' m ON m.idmatricula=q.idmatricula JOIN '.$this->db->table('alunos').' a ON a.idaluno=m.idaluno JOIN '.$this->db->table('pessoas')." p ON p.codpessoa=a.codpessoa WHERE $where ORDER BY q.idintegracao DESC LIMIT 20 OFFSET %d",$args);
         return ['items'=>$rows,'total'=>$total,'page'=>$page];
@@ -119,7 +119,18 @@ final class EducbankIntegration
     {
         if($this->ignored($job))return;
         $client=new Client($s);$builder=new EducbankPayload($this->db);$m=$this->db->get('matriculas',(int)$job['idmatricula']);
+        $outbox=new EducbankOutbox($this->db);
         if($job['tipo']==='matricula'&&in_array($m['status'],['cancelada','transferencia_externa'],true)){$this->finish($job,($job['idremoto']||$job['identidade_hash'])?'revisao':'ignorado',['erro'=>($job['idremoto']||$job['identidade_hash'])?'Matrícula encerrada no ERP. Confira a situação acadêmica no Educbank; cancelamentos de faturas são enviados separadamente.':null]);return;}
+        if($job['tipo']==='matricula'){
+            $contracts=$outbox->signedContracts((int)$m['idmatricula']);
+            if(!$job['idremoto']&&!$contracts){$this->finish($job,EducbankOutbox::WAITING_SIGNATURE);return;}
+            if(\EducacionalERP\Domain\EnrollmentStatus::open($m['status'])){
+                foreach($contracts as $contract){
+                    if((int)$contract['parcelas_geradas'])continue;
+                    (new AcademicService($this->db,new Operations($this->db)))->generateSignedInstallments((int)$contract['idcontrato']);
+                }
+            }
+        }
         if($job['tipo']==='fatura'){
             $title=$this->db->get('lancamentos',(int)$job['idlancamento']);$cancel=$title['status']==='cancelado'||Money::cents($title['valor_liquido'])===0;
             if($cancel){if(!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,'ignorado');return;}$remote=$this->find($job,$client,null);if(!$remote)throw new RuleViolation('Criação anterior sem confirmação. Aguardando localizar a fatura no Educbank para cancelar com segurança.');
@@ -128,6 +139,7 @@ final class EducbankIntegration
                 if(($remote['state']??'')!=='Canceled')$remote=$client->request('POST','/invoice/'.$job['idremoto'].'/cancel',['reasonCancellation'=>$title['status']==='cancelado'?'EnrollmentCanceled':'Other','comment'=>'Cancelamento/zeramento do lançamento no ERP.']);
                 $this->finish($job,'sincronizado',['status_remoto'=>$remote['state']??'Canceled']);return;
             }
+            if(!$job['idremoto']&&!$outbox->hasSignedTitle((int)$job['idlancamento'])){$this->finish($job,EducbankOutbox::WAITING_SIGNATURE);return;}
             if(Money::cents($title['valor_baixa'])>0&&!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,$title['status']==='quitado'?'ignorado':'revisao',['erro'=>'Lançamento com baixa local. Não foi criada nova cobrança.']);return;}
             if(in_array($m['status'],['cancelada','transferencia_externa'],true)&&!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,'revisao',['erro'=>'Matrícula encerrada: confira os débitos anteriores antes de enviar novas faturas.']);return;}
             $enrollment=$this->db->row('SELECT * FROM '.$this->db->table('educbank_fila')." WHERE codcoligada=%d AND ambiente=%s AND tenant=%s AND tipo='matricula' AND idlocal=%d",[$job['codcoligada'],$job['ambiente'],$job['tenant'],$job['idmatricula']]);
