@@ -10,6 +10,7 @@ define('ARRAY_A','ARRAY_A');
 final class wpdb
 {
     public string $prefix='test_';
+    public string $options='mock_options';
     public string $last_error='';
     public int $insert_id=0;
     public PDO $pdo;
@@ -39,6 +40,11 @@ final class wpdb
     public function get_results(string $sql,string $mode): array|false
     {
         $this->last_error='';try{return $this->pdo->query($this->translate($sql))->fetchAll(PDO::FETCH_ASSOC);}catch(Throwable $e){$this->last_error=$e->getMessage();return false;}
+    }
+    public function get_var(string $sql):mixed
+    {
+        $rows=$this->get_results($sql,ARRAY_A);
+        return $rows?reset($rows[0]):null;
     }
     public function insert(string $table,array $data): int|false
     {
@@ -100,11 +106,20 @@ function get_role(string $s):TestRole|false{return isset($GLOBALS['test_roles'][
 function sanitize_email(string $s): string {return $s;}
 function is_email(string $s): bool {return (bool)filter_var($s,FILTER_VALIDATE_EMAIL);}
 function wp_generate_password(int $length=12,bool $special=true,bool $extra=false):string{return substr(bin2hex(random_bytes($length)),0,$length);}
-function update_option(string $k,mixed $v,...$a):void{$GLOBALS['test_options'][$k]=$v;}
-function add_option(string $k,mixed $v,...$a):bool{if(array_key_exists($k,$GLOBALS['test_options']))return false;$GLOBALS['test_options'][$k]=$v;return true;}
-function get_option(string $k,mixed $default=false):mixed{return $GLOBALS['test_options'][$k]??$default;}
-function delete_option(string $k):void{unset($GLOBALS['test_options'][$k]);}
+function update_option(string $k,mixed $v,...$a):void{
+    if(!empty($GLOBALS['test_drop_option_write'][$k]))return;
+    $GLOBALS['test_options'][$k]=$v;
+    $s=$GLOBALS['wpdb']->pdo->prepare('REPLACE INTO mock_options (option_name,option_value) VALUES (?,?)');$s->execute([$k,serialize($v)]);
+}
+function add_option(string $k,mixed $v,...$a):bool{if(array_key_exists($k,$GLOBALS['test_options']))return false;update_option($k,$v);return true;}
+function get_option(string $k,mixed $default=false):mixed{return $GLOBALS['test_cached_options'][$k]??$GLOBALS['test_options'][$k]??$default;}
+function delete_option(string $k):void{
+    unset($GLOBALS['test_options'][$k]);
+    $s=$GLOBALS['wpdb']->pdo->prepare('DELETE FROM mock_options WHERE option_name=?');$s->execute([$k]);
+}
+function maybe_unserialize(mixed $value):mixed{return is_string($value)?unserialize($value):$value;}
 $wpdb=new wpdb();
+$wpdb->pdo->exec('CREATE TABLE mock_options (option_name TEXT PRIMARY KEY,option_value TEXT NOT NULL)');
 $wpdb->pdo->exec("CREATE TABLE mock_users (ID INTEGER PRIMARY KEY AUTOINCREMENT,user_login TEXT UNIQUE,user_email TEXT DEFAULT '',user_pass TEXT,display_name TEXT,first_name TEXT,last_name TEXT,roles TEXT DEFAULT '[]',user_activation_key TEXT DEFAULT '')");
 $wpdb->pdo->exec('CREATE TABLE mock_usermeta (user_id INTEGER NOT NULL,meta_key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(user_id,meta_key))');
 wp_insert_user(['user_login'=>'admin','role'=>'administrator']);

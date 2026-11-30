@@ -78,7 +78,16 @@ Access::install();update_option('ederp_schema_version',Installer::VERSION);
 $db=new Database($wpdb);$operations=new Operations($db);$service=new Microsoft365Accounts($db);
 $lifecycle=new EnrollmentLifecycle($db,$operations);$academic=new AcademicService($db,$operations);
 $fixture=seedScholarships($db);$db->update('periodos_letivos',$fixture['period'],['data_inicio'=>Input::today(),'data_fim'=>'2099-12-31']);
-Settings::save($db,['ativo'=>true,'tenant'=>TENANT,'client'=>CLIENT,'sku'=>Settings::SKU,'dominio'=>'aluno.example.test','versao'=>0]);
+$configuration=['ativo'=>true,'tenant'=>TENANT,'client'=>CLIENT,'sku'=>Settings::SKU,'dominio'=>'aluno.example.test','versao'=>0];
+$saved=Settings::save($db,$configuration);
+$GLOBALS['test_cached_options'][Settings::OPTION]=array_replace($saved,['ativo'=>false,'sku'=>'OUTRA_LICENCA','versao'=>0]);
+check365(Settings::read()['ativo']&&Settings::read()['sku']===Settings::SKU&&$service->dashboard(1)['configuracao']['versao']===1,'recarregar usa a configuração gravada mesmo com cache desatualizado');
+$GLOBALS['test_drop_option_write'][Settings::OPTION]=true;
+try{
+    Settings::save($db,array_replace($configuration,['ativo'=>false,'versao'=>1]));
+    throw new RuntimeException('Gravação descartada foi confirmada');
+}catch(RuleViolation $e){check365(str_contains($e->getMessage(),'O banco não confirmou')&&Settings::read()['ativo'],'gravação descartada informa erro e preserva a configuração anterior');}
+unset($GLOBALS['test_drop_option_write'][Settings::OPTION],$GLOBALS['test_cached_options'][Settings::OPTION]);
 check365($service->test()['disponiveis']===624,'consulta de licenças');
 $calls=count($GLOBALS['m365_calls']);
 $enrollment=createScholarshipContract($db,$fixture,'000010');$student=(int)$enrollment['idaluno'];$person=(int)$enrollment['codpessoa'];$mid=(int)$enrollment['idmatricula'];

@@ -32,8 +32,9 @@ final class Microsoft365Accounts
 
     public function enqueue(int $student,bool $transfer=false):void
     {
+        if(!self::available()||!Settings::bound())return;
         $s=Settings::read();
-        if(!self::available()||!Settings::bound()||$s['tenant']===''||(!$transfer&&!$s['ativo']))return;
+        if($s['tenant']===''||(!$transfer&&!$s['ativo']))return;
         $studentRow=$this->db->get('alunos',$student);
         $this->enqueuePerson((int)$studentRow['codpessoa'],$s['tenant'],$transfer);
     }
@@ -108,8 +109,9 @@ final class Microsoft365Accounts
 
     public function statusFor(array $people):array
     {
+        if(!$people||!self::available()||!Settings::bound())return [];
         $s=Settings::read();
-        if(!$people||!self::available()||!Settings::bound()||$s['tenant']==='')return [];
+        if($s['tenant']==='')return [];
         $slots=implode(',',array_fill(0,count($people),'%d'));
         $rows=$this->db->rows('SELECT codpessoa,upn,situacao FROM '.$this->db->table(self::TABLE)." WHERE tenant=%s AND codpessoa IN ($slots)",[$s['tenant'],...$people]);
         $result=[];
@@ -152,7 +154,7 @@ final class Microsoft365Accounts
 
     public function process():array
     {
-        if(!self::available()||!Settings::ready()||Settings::read()['tenant']==='')return ['processados'=>0];
+        if(!self::available()||!Settings::ready())return ['processados'=>0];
         return Settings::lock($this->db,function(){
             $s=Settings::read();
             if($s['tenant']==='')return ['processados'=>0];

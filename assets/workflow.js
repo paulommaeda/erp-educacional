@@ -481,9 +481,9 @@
     for(const [id,label] of sections){const b=button(label,()=>show(id),true);b.dataset.section=id;nav.append(b);}await show(settingsTab);
   }
   async function microsoftSettings(){
-    const section=card('E-mail institucional dos alunos'),out=h('div'),notice=h('p');notice.setAttribute('role','status');
+    const section=card('E-mail institucional dos alunos'),out=h('div'),notice=message(''),saveNotice=message('');
     const form=h('form',undefined,'ederp-form'),tools=h('div',undefined,'ederp-tools'),existing=h('section');
-    root.append(section);section.append(form,tools,notice,existing,out);
+    root.append(section);section.append(form,saveNotice,tools,notice,existing,out);
     let page=1,s,total=0,periodSignature='';
     function config(){
       const active=checkbox('ativo','Criar na matrícula e excluir na transferência externa',s.ativo);
@@ -497,13 +497,14 @@
       const save=h('button','Salvar configuração');save.type='submit';form.append(save);
       form.onsubmit=e=>{e.preventDefault();action(save,async()=>{
         s=await api('microsoft365/configuracao',{...dataOf(form),ativo:active.input.checked,versao:s.versao},key());
-        notice.textContent='Configuração salva.';config();await load(s);
-      });};
+        saveNotice.textContent='Configuração salva.';config();
+        try{await load();}catch(e){notice.textContent=e.message;}
+      },saveNotice);};
       if(!s.credencial_pronta)form.prepend(h('p','Defina EDERP_M365_SITE_URL e EDERP_M365_CLIENT_SECRET no wp-config.php para ativar.'));
     }
-    async function action(control,work){
+    async function action(control,work,feedback=notice){
       control.disabled=true;
-      try{await work();}catch(e){notice.textContent=e.message;}finally{control.disabled=false;}
+      try{await work();}catch(e){feedback.textContent=e.message;}finally{control.disabled=false;}
     }
     const test=button('Testar conexão',()=>action(test,async()=>{
       const result=await api('microsoft365/testar',{consulta:true},key());notice.textContent=result.disponiveis+' licenças disponíveis.';
@@ -557,11 +558,11 @@
       const before=page;page=target;
       try{await load();}catch(e){page=before;notice.textContent=e.message;previous.disabled=page<=1;next.disabled=page*20>=total;}
     }
-    async function load(savedConfig){
-      const data=await api('microsoft365/configuracao?page='+page);
+    async function load(){
+      const data=await api('microsoft365/configuracao?'+new URLSearchParams({page,consulta:key()}));
       total=data.total;
-      if(!s){s=data.configuracao;config();}
-      existingStudents(data.periodos||[],data.periodo_atual,savedConfig||data.configuracao);
+      if(!s||Number(data.configuracao.versao)>Number(s.versao)){s=data.configuracao;config();}
+      existingStudents(data.periodos||[],data.periodo_atual,s);
       const retry=row=>{const b=button('Reprocessar',()=>action(b,async()=>{
         await api('microsoft365/'+row.idconta+'/reprocessar',{confirmado:true},key());await load();
       }),true);return row.situacao==='conferir'?[b]:[];};

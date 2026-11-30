@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.72
+Stable tag: 0.19.73
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,9 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.73 =
+* Microsoft 365 confirma a gravação da configuração no banco e recarrega a revisão persistida, com mensagens separadas para salvar e testar a conexão.
 
 = 0.19.72 =
 * Microsoft 365 permite enfileirar e processar alunos já matriculados com a automação de novas matrículas e transferências desligada.
