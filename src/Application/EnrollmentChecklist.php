@@ -4,6 +4,7 @@ namespace EducacionalERP\Application;
 
 use EducacionalERP\Domain\{EnrollmentStatus,Input,RuleViolation,Store};
 use EducacionalERP\Infrastructure\WordPress\{AccountInvitations,MenuPolicy};
+use EducacionalERP\Infrastructure\Microsoft365\Settings as MailSettings;
 
 final class EnrollmentChecklist
 {
@@ -55,11 +56,13 @@ final class EnrollmentChecklist
             array_push($args,$term,$term);
         }
         $total=(int)$this->db->row('SELECT COUNT(*) AS n'.$from,$args)['n'];
+        $summary=['total'=>$total,'page'=>$page,'per_page'=>self::PAGE_SIZE,'microsoft365'=>MailSettings::bound()&&MailSettings::read()['tenant']!==''];
         $rows=$this->db->rows('SELECT a.idaluno,a.codpessoa,a.ra,a.tipo_aluno,p.nome AS aluno,t.nome AS turma,m.idmatricula,m.status'.$from.
             ' ORDER BY p.nome,a.ra,a.idaluno LIMIT %d OFFSET %d',[...$args,self::PAGE_SIZE,($page-1)*self::PAGE_SIZE]);
-        if(!$rows)return ['items'=>[],'total'=>$total,'page'=>$page,'per_page'=>self::PAGE_SIZE];
+        if(!$rows)return ['items'=>[]]+$summary;
 
         $ids=array_map('intval',array_column($rows,'idaluno'));
+        $mail=(new Microsoft365Accounts($this->db))->statusFor(array_map('intval',array_column($rows,'codpessoa')));
         $guardians=$this->guardians($ids,$company);
         $peopleIds=array_map('intval',array_column($rows,'codpessoa'));
         foreach($guardians as $group)array_push($peopleIds,...array_map('intval',array_column($group,'codpessoa_responsavel')));
@@ -98,9 +101,9 @@ final class EnrollmentChecklist
             $items[]=['ra'=>$row['ra'],'aluno'=>$row['aluno'],'turma'=>$row['turma'],'situacao'=>$row['status']??'aguardando_turma',
                 'matriculado'=>$enrolled,'documentos'=>$documents&&!$missing,'envio_usuario'=>!in_array(false,$sent,true),
                 'senha_alterada'=>!in_array(false,$password,true),'contrato_assinado'=>$enrolled&&isset($signed[$row['idmatricula']]),
-                'envio_por_papel'=>$sent,'senha_por_papel'=>$password];
+                'envio_por_papel'=>$sent,'senha_por_papel'=>$password,'email_institucional'=>$mail[$row['codpessoa']]??null];
         }
-        return ['items'=>$items,'total'=>$total,'page'=>$page,'per_page'=>self::PAGE_SIZE];
+        return ['items'=>$items]+$summary;
     }
 
     private function guardians(array $ids,int $company):array

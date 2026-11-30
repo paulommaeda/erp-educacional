@@ -29,6 +29,7 @@ final class AcademicService
         $result = ['idmatricula'=>(string)$enrollment]+$financial;
         $this->db->audit('matriculas',$enrollment,'criar',null,$result,$key);
         (new MaterialsOutbox($this->db))->enqueue($enrollment,(int)$class['codcoligada'],(int)$class['codperiodo']);
+        (new Microsoft365Accounts($this->db))->enqueue((int)$student['idaluno']);
         return $result;
     }
     public function createContract(int $enrollment,array $data,string $key): array
@@ -148,6 +149,7 @@ final class AcademicService
         $result=['idmatricula'=>(string)$id,'idturma'=>(string)$classId];
         $this->db->audit('matriculas',$id,'criar',null,$result,$key);
         (new MaterialsOutbox($this->db))->enqueue($id,(int)$class['codcoligada'],$periodId);
+        (new Microsoft365Accounts($this->db))->enqueue($studentId);
         return $result;
     }
     public function transfer(int $id, array $data, string $key): array

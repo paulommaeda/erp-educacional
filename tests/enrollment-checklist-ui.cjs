@@ -23,9 +23,9 @@ async function until(condition){
     else if(url.pathname.endsWith('/matriculas/filtros'))data={turmas:[{idturma:8,codperiodo:7,nome:'Turma A'},{idturma:9,codperiodo:6,nome:'Outra' }]};
     else if(url.pathname.endsWith('/matriculas/checklist')){
       requests.push(Object.fromEntries(url.searchParams));
-      data={total:22,page:Number(url.searchParams.get('page')),per_page:20,items:[
+      data={total:22,page:Number(url.searchParams.get('page')),per_page:20,microsoft365:requests.length>1,items:[
         {ra:'000000',aluno:'JOSÉ DA SILVA',turma:'Turma A',situacao:'cursando',matriculado:true,documentos:true,
-          envio_usuario:true,senha_alterada:false,contrato_assinado:true,
+          envio_usuario:true,senha_alterada:false,contrato_assinado:true,email_institucional:{situacao:'ativa',rotulo:'Criada'},
           envio_por_papel:{aluno:true,academico:true,financeiro:true},senha_por_papel:{aluno:true,academico:true,financeiro:false}},
       ]};
     }else throw Error('Unexpected '+url.pathname);
@@ -47,6 +47,7 @@ async function until(condition){
   d.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true}));
   await until(()=>d.querySelector('tbody td'));
   assert.deepEqual(requests[1],{codperiodo:'7',idturma:'8',search:'José',page:'1'});
+  assert.equal(d.querySelector('[data-label="E-mail institucional"] .is-done').textContent,'✓');
   [...d.querySelectorAll('button')].find(button=>button.textContent==='Próxima').click();
   await until(()=>d.querySelector('tbody td'));
   assert.deepEqual(requests[2],{...requests[1],page:'2'});
