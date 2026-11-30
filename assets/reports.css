@@ -12,6 +12,12 @@
 .erp-report-status fieldset{position:absolute;inset-inline:0;top:100%;z-index:2;margin:0;padding:.5rem .75rem;border:1px solid var(--j-line);border-radius:.5rem;background:var(--j-surface);box-shadow:0 6px 15px #0002}
 .erp-report-status .ederp-check{display:flex;align-items:center;gap:.55rem;min-height:34px}
 .erp-report-status .ederp-check input{width:1rem;height:1rem;min-height:0;margin:0}
+.erp-report-fields fieldset{inset-inline-start:auto;min-width:min(26rem,100%);grid-template-columns:repeat(2,minmax(0,1fr));gap:.15rem .75rem}
+.erp-report-field-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.3rem}
+.erp-report-field-actions[hidden]{display:none}
+.erp-report-field-actions button{margin:0;min-height:38px;padding:.35rem .6rem;font-size:.8rem}
+.erp-reports .erp-roster-table.erp-selected-roster{width:100%;min-width:var(--erp-roster-width)}
+@media(max-width:540px){.erp-report-fields fieldset{min-width:100%;grid-template-columns:1fr;max-height:55dvh;overflow:auto}}
 .erp-report-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
 .erp-reports .erp-report-actions .erp-link-button{margin:0}
 .erp-signature-sheet{margin:1.25rem auto 0;padding:clamp(.75rem,3vw,1.75rem);max-width:60rem;background:#fff;color:#191919;border:1px solid #dedede;border-radius:.5rem}
