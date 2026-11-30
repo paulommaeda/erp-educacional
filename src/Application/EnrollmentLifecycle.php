@@ -30,6 +30,7 @@ final class EnrollmentLifecycle
             $school=Input::text($d['colegio_destino']??null,191);$doc=[];if(!empty($d['documento_token']))$doc=(new \EducacionalERP\Infrastructure\WordPress\PrivateDocuments())->validate((string)$d['documento_token']);
             FinanceService::cancelFutureInside($this->db,$id,'Transferência externa',$key);
             $this->changeInside($m,'transferencia_externa','Transferência externa para '.$school,$key);
+            (new Microsoft365Accounts($this->db))->enqueue((int)$m['idaluno'],true);
             $now=gmdate('Y-m-d H:i:s');$movement=$this->db->insert('matricula_movimentacoes',['idmatricula'=>$id,'tipo'=>'solicitacao_transferencia','status_anterior'=>$m['status'],'status_novo'=>'transferencia_externa','efetivado_em'=>$now,'registrado_em'=>$now,'motivo'=>'Solicitação de transferência externa','ator_wp_user_id'=>get_current_user_id(),'solicitante_codpessoa'=>$person,'solicitante_nome'=>\EducacionalERP\Domain\CadastroText::upper($name),'data_solicitacao'=>$day,'colegio_destino'=>\EducacionalERP\Domain\CadastroText::upper($school)]+$doc);
             $this->db->audit('matriculas',$id,'solicitacao_transferencia',null,['idmovimentacao'=>$movement,'solicitante'=>$name,'colegio_destino'=>$school,'data_solicitacao'=>$day,'documento'=>!empty($doc)],$key);return ['idmatricula'=>(string)$id,'status'=>'transferencia_externa'];
         }));

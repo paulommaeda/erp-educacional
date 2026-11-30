@@ -477,8 +477,58 @@
   async function settings(){
     const host=root;host.replaceChildren(h('h1','Configurações'),link('Exportar dados e personalizações','exportacao'));const nav=h('nav',undefined,'erp-settings-tabs'),area=h('div',undefined,'erp-settings-content');host.append(nav,area);const sections=[['geral','Período e rematrícula',generalSettings],['colegio','Colégio e cores',schoolSettings],['coligadas','Coligadas',companiesSettings],['desconto','Pontualidade',discountSettings],['bolsas','Bolsas',()=>window.EDERPScholarships.settings(root)],['numeracao','Numeração',numberingSettings],['civil','Estados civis',()=>civilSettings(root)],['disciplinas','Tipos de disciplina',()=>window.EDERPHistory.types(root)],['documentos','Documentos dos alunos',()=>window.EDERPFamily.settings(root)],['grupos','Grupos de campos',groupSettings],['campos','Campos adicionais',additionalSettings],['requerimento','Requerimento público',()=>window.EDERPAdmissions.settings(root)],['api','Integração API',()=>window.EDERPExternalApi.settings(root)],['educbank','Educbank',()=>window.EDERPEducbank.settings(root)]];const cache=new Map();let loading=false;
     async function show(id){if(loading)return;settingsTab=id;nav.querySelectorAll('button').forEach(b=>{b.classList.toggle('active',b.dataset.section===id);b.setAttribute('aria-pressed',String(b.dataset.section===id));});for(const [key,panel] of cache)panel.hidden=key!==id;if(cache.has(id))return;loading=true;nav.querySelectorAll('button').forEach(b=>b.disabled=true);const panel=h('section');cache.set(id,panel);area.append(panel);panel.append(message('Carregando seção...'));try{root=panel;panel.replaceChildren();await sections.find(x=>x[0]===id)[2]();}catch(e){panel.replaceChildren(message(e.message,true),button('Tentar novamente',()=>{cache.delete(id);panel.remove();show(id);}));}finally{root=host;loading=false;nav.querySelectorAll('button').forEach(b=>b.disabled=false);}}
-    if(caps.admin){const remove=h('a','Excluir dados','erp-link-button'),target=new URL(EDERP.admin,location.href);target.searchParams.set('page','ederp-excluir-dados');remove.href=target.href;host.insertBefore(remove,nav);}
+    if(caps.admin){sections.push(['microsoft365','Microsoft 365',microsoftSettings]);const remove=h('a','Excluir dados','erp-link-button'),target=new URL(EDERP.admin,location.href);target.searchParams.set('page','ederp-excluir-dados');remove.href=target.href;host.insertBefore(remove,nav);}
     for(const [id,label] of sections){const b=button(label,()=>show(id),true);b.dataset.section=id;nav.append(b);}await show(settingsTab);
+  }
+  async function microsoftSettings(){
+    const section=card('E-mail institucional dos alunos'),out=h('div'),notice=h('p');notice.setAttribute('role','status');
+    const form=h('form',undefined,'ederp-form'),tools=h('div',undefined,'ederp-tools');
+    root.append(section);section.append(form,tools,notice,out);
+    let page=1,s,total=0;
+    function config(){
+      const active=checkbox('ativo','Criar na matrícula e excluir na transferência externa',s.ativo);
+      form.replaceChildren(input('tenant','ID do diretório (tenant)','text',s.tenant).node,
+        input('client','ID do aplicativo (cliente)','text',s.client).node,
+        input('dominio','Domínio dos alunos','text',s.dominio).node,
+        input('sku','Código da licença','text',s.sku).node,active.node);
+      const save=h('button','Salvar configuração');save.type='submit';form.append(save);
+      form.onsubmit=e=>{e.preventDefault();action(save,async()=>{
+        s=await api('microsoft365/configuracao',{...dataOf(form),ativo:active.input.checked,versao:s.versao},key());
+        notice.textContent='Configuração salva.';config();await load();
+      });};
+      if(!s.credencial_pronta)form.prepend(h('p','Defina EDERP_M365_SITE_URL e EDERP_M365_CLIENT_SECRET no wp-config.php para ativar.'));
+    }
+    async function action(control,work){
+      control.disabled=true;
+      try{await work();}catch(e){notice.textContent=e.message;}finally{control.disabled=false;}
+    }
+    const test=button('Testar conexão',()=>action(test,async()=>{
+      const result=await api('microsoft365/testar',{consulta:true},key());notice.textContent=result.disponiveis+' licenças disponíveis.';
+    }),true);
+    const process=button('Processar fila',()=>action(process,async()=>{
+      const result=await api('microsoft365/processar',{confirmado:true},key());notice.textContent=result.processados+' registro(s) processado(s).';await load();
+    }),true);
+    const previous=button('Anterior',()=>move(page-1),true),next=button('Próxima',()=>move(page+1),true);
+    tools.append(test,process);
+    async function move(target){
+      previous.disabled=next.disabled=true;
+      const before=page;page=target;
+      try{await load();}catch(e){page=before;notice.textContent=e.message;previous.disabled=page<=1;next.disabled=page*20>=total;}
+    }
+    async function load(){
+      const data=await api('microsoft365/configuracao?page='+page);
+      total=data.total;
+      if(!s){s=data.configuracao;config();}
+      const retry=row=>{const b=button('Reprocessar',()=>action(b,async()=>{
+        await api('microsoft365/'+row.idconta+'/reprocessar',{confirmado:true},key());await load();
+      }),true);return row.situacao==='conferir'?[b]:[];};
+      const cols=[['nome','Aluno'],['upn','Conta Microsoft'],['acao','Ação',v=>v==='excluir'?'Excluir':'Criar'],
+        ['situacao','Situação',v=>data.situacoes?.[v]||v],['erro','Detalhe']];
+      previous.disabled=page<=1;next.disabled=page*20>=total;
+      const pager=h('div',undefined,'ederp-tools erp-pagination');pager.append(previous,h('span','Página '+page),next);
+      out.replaceChildren(h('h3','Fila do Microsoft 365'),table(data.items,cols,retry),pager);
+    }
+    await load();
   }
   async function generalSettings(){const d=await api('configuracoes'),c=card('Período letivo atual','Define o período inicial das consultas e dos formulários. É possível consultar outros períodos sem alterar esta configuração.'),f=h('form',undefined,'ederp-form');
     f.append(select('codperiodo','Período letivo atual',[['','Selecione...'],...d.periodos.map(p=>[String(p.codperiodo),p.codigo+' — '+p.descricao])],String(d.codperiodo||'')).node);f.append(input('texto_apresentacao_rematricula','Apresentação da rematrícula','textarea',d.texto_apresentacao_rematricula).node);f.append(input('texto_bloqueio_rematricula','Mensagem de rematrícula indisponível por parcelas vencidas','textarea',d.texto_bloqueio_rematricula).node);const manual=input('manual_aluno_id','Manual do Aluno','hidden',d.manual_aluno?.id||0,false),manualStatus=h('p',d.manual_aluno?'Manual PDF selecionado.':'Nenhum manual selecionado.');f.append(manual.node,manualStatus,button('Selecionar / enviar Manual do Aluno (PDF)',()=>{
@@ -547,7 +597,8 @@
           result.replaceChildren(message('Nenhum aluno encontrado para estes filtros.'));
           return;
         }
-        const grid=table(data.items,columns);grid.querySelector('table').setAttribute('aria-label','Checklist de matrículas');
+        const mailColumn=['email_institucional','E-mail institucional',record=>check(record?.situacao==='ativa',record?.rotulo||'Aguardando criação')];
+        const grid=table(data.items,data.microsoft365?[...columns,mailColumn]:columns);grid.querySelector('table').setAttribute('aria-label','Checklist de matrículas');
         result.replaceChildren(grid);
         info.textContent=data.total+' aluno(s) · Página '+page;
         previous.disabled=page<=1;next.disabled=page*data.per_page>=data.total;pager.hidden=previous.disabled&&next.disabled;

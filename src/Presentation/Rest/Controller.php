@@ -142,6 +142,13 @@ final class Controller
         $this->route('/educbank/enfileirar','POST',fn()=>Access::isAdmin(),fn($r)=>$educbank->backlog($this->payload($r),$this->key($r)));
         $this->route('/educbank/processar','POST',fn()=>Access::isAdmin(),fn()=>$educbank->process(\EducacionalERP\Application\Coligadas::current(),3));
         $this->route('/educbank/fila/'.$id.'/reprocessar','POST',fn()=>Access::isAdmin(),fn($r)=>$educbank->retry((int)$r['id']));
+        $microsoft=new \EducacionalERP\Application\Microsoft365Accounts($this->db);
+        $admin=fn()=>Access::isAdmin();
+        $this->route('/microsoft365/configuracao','GET',$admin,fn($r)=>$microsoft->dashboard((int)($r->get_param('page')?:1)));
+        $this->route('/microsoft365/configuracao','POST',$admin,fn($r)=>\EducacionalERP\Infrastructure\Microsoft365\Settings::save($this->db,$this->payload($r)));
+        $this->route('/microsoft365/testar','POST',$admin,fn()=>$microsoft->test());
+        $this->route('/microsoft365/processar','POST',$admin,fn()=>$microsoft->process());
+        $this->route('/microsoft365/'.$id.'/reprocessar','POST',$admin,fn($r)=>$microsoft->retry((int)$r['id']));
         $external=new \EducacionalERP\Application\ExternalPeopleApi($this->db,$this->catalog);
         $materials=new \EducacionalERP\Application\MaterialsSync($this->db);
         $this->route('/materiais/configuracao','GET',fn()=>Access::isAdmin(),fn()=>\EducacionalERP\Infrastructure\Materials\Settings::publicData($this->db));

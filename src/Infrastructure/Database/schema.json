@@ -5053,6 +5053,31 @@
       }
     ]
   },
+  "microsoft365_contas": {
+    "pk": ["idconta"],
+    "columns": {
+      "idconta": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+      "tenant": "char(36) NOT NULL",
+      "codpessoa": "bigint(20) unsigned NOT NULL",
+      "marca": "char(16) NOT NULL",
+      "upn": "varchar(191) DEFAULT NULL",
+      "idremoto": "char(36) DEFAULT NULL",
+      "acao": "varchar(12) NOT NULL DEFAULT 'criar'",
+      "situacao": "varchar(20) NOT NULL DEFAULT 'pendente'",
+      "tentativas": "int unsigned NOT NULL DEFAULT 0",
+      "tentar_apos": "datetime DEFAULT NULL",
+      "tentativa_criacao_em": "datetime DEFAULT NULL",
+      "excluido_em": "datetime DEFAULT NULL",
+      "geracao": "bigint(20) unsigned NOT NULL DEFAULT 1",
+      "erro": "varchar(500) DEFAULT NULL",
+      "criado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "atualizado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "versao": "bigint(20) unsigned NOT NULL DEFAULT 1"
+    },
+    "unique": [["tenant", "codpessoa"], ["tenant", "upn"], ["tenant", "idremoto"], ["marca"]],
+    "indexes": [["tenant", "situacao", "tentar_apos", "idconta"]],
+    "fks": []
+  },
   "requerimento_bolsa_emails": {
     "pk": [
       "idemail"

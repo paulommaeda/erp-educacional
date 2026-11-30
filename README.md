@@ -1,4 +1,6 @@
-# ERP Educacional - 0.19.68
+# ERP Educacional - 0.19.69
+
+Em **Configurações → Microsoft 365**, configure a criação automática de e-mails de estudantes e a exclusão recuperável das contas gerenciadas pelo ERP após transferência externa. A integração começa desativada. Veja [configuração e primeiro acesso](docs/MICROSOFT-365.md).
 
 Em **Matrículas → Checklist de matrículas**, consulte as etapas por período letivo, turma, nome ou RA. Os checks indicam a matrícula, o envio dos documentos aplicáveis, a entrega dos convites de acesso, a confirmação de senha no primeiro acesso e a assinatura do contrato. Convites e confirmações de senha são conferidos para o aluno e os responsáveis acadêmico e financeiro.
 

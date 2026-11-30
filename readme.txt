@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.68
+Stable tag: 0.19.69
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,9 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.69 =
+* Microsoft 365 para estudantes com criação na matrícula, atribuição de licença e exclusão recuperável na transferência externa. Fila administrativa e status no checklist de matrículas.
 
 = 0.19.68 =
 * Importação e restauração em outro WordPress com código de verificação gerado no site de origem, inclusive para backups existentes.
