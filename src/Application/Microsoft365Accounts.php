@@ -72,7 +72,7 @@ final class Microsoft365Accounts
         return Settings::lock($this->db,fn()=>$this->db->atomic(fn()=>(new Operations($this->db))->run($key,'microsoft365_incluir_alunos',
             ['codperiodo'=>$period,'codcoligada'=>Coligadas::current()],function()use($period){
                 $s=Settings::read();
-                if(!Settings::ready()||!$s['ativo'])throw new RuleViolation('Ative a integração Microsoft 365 para incluir alunos já matriculados.');
+                if(!Settings::ready())throw new RuleViolation('Configure a credencial deste site para enfileirar alunos.');
                 [$from,$scope]=$this->existingScope($period,$s);
                 $people=$this->db->rows('SELECT DISTINCT a.codpessoa'.$from.' AND j.idconta IS NULL ORDER BY a.codpessoa LIMIT %d',[...$scope,self::BACKFILL_SIZE]);
                 $count=0;
@@ -152,12 +152,13 @@ final class Microsoft365Accounts
 
     public function process():array
     {
-        if(!self::available()||!Settings::ready()||!Settings::read()['ativo'])return ['processados'=>0];
+        if(!self::available()||!Settings::ready()||Settings::read()['tenant']==='')return ['processados'=>0];
         return Settings::lock($this->db,function(){
             $s=Settings::read();
-            if(!$s['ativo'])return ['processados'=>0];
+            if($s['tenant']==='')return ['processados'=>0];
             $table=$this->db->table(self::TABLE);$client=new Client($s);$count=0;$deadline=microtime(true)+20;
-            $rows=$this->db->rows("SELECT * FROM $table WHERE tenant=%s AND situacao IN ('pendente','caixa_pendente')
+            $manualOnly=$s['ativo']?'':" AND acao='incluir'";
+            $rows=$this->db->rows("SELECT * FROM $table WHERE tenant=%s AND situacao IN ('pendente','caixa_pendente')$manualOnly
                 AND (tentar_apos IS NULL OR tentar_apos<=%s) ORDER BY tentar_apos,idconta LIMIT 3",[$s['tenant'],gmdate('Y-m-d H:i:s')]);
             foreach($rows as $row){
                 if(microtime(true)>$deadline)break;

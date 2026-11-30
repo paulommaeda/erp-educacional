@@ -487,14 +487,17 @@
     let page=1,s,total=0,periodSignature='';
     function config(){
       const active=checkbox('ativo','Criar na matrícula e excluir na transferência externa',s.ativo);
+      const state=h('p',s.ativo?'Automação ativa':'Automação desativada');state.setAttribute('role','status');
+      active.input.addEventListener('change',()=>{state.textContent=active.input.checked!==s.ativo?'Alteração da automação ainda não salva.':s.ativo?'Automação ativa':'Automação desativada';});
+      const automation=h('div');automation.append(active.node,state);
       form.replaceChildren(input('tenant','ID do diretório (tenant)','text',s.tenant).node,
         input('client','ID do aplicativo (cliente)','text',s.client).node,
         input('dominio','Domínio dos alunos','text',s.dominio).node,
-        input('sku','Código da licença','text',s.sku).node,active.node);
+        input('sku','Código da licença','text',s.sku).node,automation);
       const save=h('button','Salvar configuração');save.type='submit';form.append(save);
       form.onsubmit=e=>{e.preventDefault();action(save,async()=>{
         s=await api('microsoft365/configuracao',{...dataOf(form),ativo:active.input.checked,versao:s.versao},key());
-        notice.textContent='Configuração salva.';config();await load();
+        notice.textContent='Configuração salva.';config();await load(s);
       });};
       if(!s.credencial_pronta)form.prepend(h('p','Defina EDERP_M365_SITE_URL e EDERP_M365_CLIENT_SECRET no wp-config.php para ativar.'));
     }
@@ -511,8 +514,8 @@
     const previous=button('Anterior',()=>move(page-1),true),next=button('Próxima',()=>move(page+1),true);
     tools.append(test,process);
     function existingStudents(periods,current,settings){
-      const canConsult=Boolean(settings.tenant),canEnqueue=canConsult&&settings.ativo&&settings.credencial_pronta;
-      const signature=JSON.stringify([periods,current,canConsult,settings.ativo,settings.credencial_pronta]);
+      const canConsult=Boolean(settings.tenant),canEnqueue=canConsult&&settings.credencial_pronta;
+      const signature=JSON.stringify([periods,current,canConsult,canEnqueue]);
       if(signature===periodSignature)return;
       const selected=existing.querySelector('select')?.value||String(current||'');
       periodSignature=signature;existing.replaceChildren(h('h3','Alunos já matriculados'));
@@ -547,7 +550,6 @@
       controls.append(period.node,consult,enqueue);
       if(!canConsult)existing.append(h('p','Salve a configuração do Microsoft 365 para consultar os alunos.'));
       else if(!settings.credencial_pronta)existing.append(h('p','Configure a credencial deste site para enfileirar alunos.'));
-      else if(!settings.ativo)existing.append(h('p','Para enfileirar alunos, marque “Criar na matrícula e excluir na transferência externa” e salve a configuração.'));
       existing.append(controls,status);
     }
     async function move(target){
@@ -555,11 +557,11 @@
       const before=page;page=target;
       try{await load();}catch(e){page=before;notice.textContent=e.message;previous.disabled=page<=1;next.disabled=page*20>=total;}
     }
-    async function load(){
+    async function load(savedConfig){
       const data=await api('microsoft365/configuracao?page='+page);
       total=data.total;
       if(!s){s=data.configuracao;config();}
-      existingStudents(data.periodos||[],data.periodo_atual,data.configuracao);
+      existingStudents(data.periodos||[],data.periodo_atual,savedConfig||data.configuracao);
       const retry=row=>{const b=button('Reprocessar',()=>action(b,async()=>{
         await api('microsoft365/'+row.idconta+'/reprocessar',{confirmado:true},key());await load();
       }),true);return row.situacao==='conferir'?[b]:[];};

@@ -66,7 +66,7 @@ final class Settings
             if(!preg_match('/^[A-Z0-9_]{1,100}$/D',$sku))throw new RuleViolation('Informe o código da licença de estudante.');
             if($enabled&&!self::ready())throw new RuleViolation('Configure a credencial do aplicativo e a URL deste ERP no wp-config.php.');
             if($old['tenant']!==''&&$tenant!==$old['tenant']&&$db->row('SELECT idconta FROM '.$db->table('microsoft365_contas').' WHERE tenant=%s LIMIT 1',[$old['tenant']]))throw new RuleViolation('Há contas vinculadas ao tenant atual. A troca de diretório exige migração dos vínculos.');
-            update_option(self::OPTION,['ativo'=>$enabled,'tenant'=>$tenant,'client'=>$client,'dominio'=>$domain,'sku'=>$sku,'versao'=>(int)$old['versao']+1],false);
+            if(update_option(self::OPTION,['ativo'=>$enabled,'tenant'=>$tenant,'client'=>$client,'dominio'=>$domain,'sku'=>$sku,'versao'=>(int)$old['versao']+1],false)===false)throw new RuleViolation('O WordPress não confirmou a gravação da configuração do Microsoft 365.');
             return self::show();
         });
     }
