@@ -120,4 +120,35 @@ tick365();check365(job365($externalPerson)['situacao']==='conferir'&&job365($ext
 transfer365((int)$existing['idmatricula']);tick365();check365(count($GLOBALS['m365_users'])===1&&count($GLOBALS['m365_deleted'])===0,'transferência de aluno sem conta gerenciada não produz exclusão remota');
 $unlicensed=createScholarshipContract($db,$fixture,'000030');$GLOBALS['m365_available']=0;tick365();
 check365(job365((int)$unlicensed['codpessoa'])['situacao']==='conferir'&&count($GLOBALS['m365_users'])===1,'falta de licença preserva a matrícula sem criar caixa órfã');
+
+$settings=Settings::read();update_option(Settings::OPTION,array_replace($settings,['ativo'=>false]));
+$bulkFixture=array_replace($fixture,['period'=>$otherPeriod,'class'=>$otherClass]);
+$legacy=createScholarshipContract($db,$bulkFixture,'000040');$legacyPerson=(int)$legacy['codpessoa'];
+$withEmail=createScholarshipContract($db,$bulkFixture,'000050');
+$db->update('pessoas',(int)$withEmail['codpessoa'],['email'=>'aluno.antigo@aluno.example.test']);
+$match=createScholarshipContract($db,$bulkFixture,'000060');$matchPerson=(int)$match['codpessoa'];
+$unmanaged='44444444-4444-4444-4444-444444444444';
+$GLOBALS['m365_users'][$unmanaged]=['id'=>$unmanaged,'userPrincipalName'=>'aluno.000060@aluno.example.test','userType'=>'Member'];
+for($i=0;$i<50;$i++){
+    $oldPerson=$db->insert('pessoas',['nome'=>'OUTRO ALUNO '.$i]);
+    $oldStudent=$db->insert('alunos',['codpessoa'=>$oldPerson,'ra'=>'LOTE-'.$i]);
+    $db->insert('matriculas',['idaluno'=>$oldStudent,'codperiodo'=>$otherPeriod,'idcurso'=>$fixture['course'],
+        'idturma_atual'=>$otherClass,'data_matricula'=>Input::today(),'origem'=>'secretaria']);
+}
+update_option(Settings::OPTION,$settings);$GLOBALS['m365_available']=624;
+$before=count($GLOBALS['m365_calls']);
+check365($service->previewExisting($otherPeriod)===['total'=>53,'na_fila'=>0,'com_email'=>1,'disponiveis'=>53,'limite'=>50],'prévia considera apenas matrículas abertas do período e identifica endereços institucionais');
+$input=['codperiodo'=>$otherPeriod];$key=key365();$batch=$service->enqueueExisting($input,$key);
+check365($batch['enfileirados']===50&&$batch['disponiveis']===3,'primeira solicitação inclui até 50 alunos na fila');
+check365($service->enqueueExisting($input,$key)===$batch,'repetir a requisição retorna o mesmo lote');
+check365($service->enqueueExisting($input,key365())['enfileirados']===3&&$service->enqueueExisting($input,key365())['enfileirados']===0,'lotes seguintes completam a fila sem duplicar');
+check365(count($GLOBALS['m365_calls'])===$before&&job365($legacyPerson)['acao']==='incluir','lote cadastra somente intenções locais');
+tick365();
+check365(job365($legacyPerson)['situacao']==='caixa_pendente','aluno matriculado antes da ativação recebe conta pelo worker');
+check365(job365((int)$withEmail['codpessoa'])['upn']==='aluno.antigo@aluno.example.test','endereço institucional já informado é mantido quando a conta ainda não existe');
+check365(job365($matchPerson)['situacao']==='conferir'&&isset($GLOBALS['m365_users'][$unmanaged]),'endereço encontrado no Microsoft de aluno antigo exige conferência');
+try{
+    \EducacionalERP\Application\Coligadas::within(999,fn()=>$service->previewExisting($otherPeriod));
+    throw new RuntimeException('Período de outra coligada permitido');
+}catch(RuleViolation $e){check365(str_contains($e->getMessage(),'coligada'),'prévia rejeita período fora da coligada');}
 echo "MICROSOFT365_OK\n";

@@ -147,6 +147,8 @@ final class Controller
         $this->route('/microsoft365/configuracao','GET',$admin,fn($r)=>$microsoft->dashboard((int)($r->get_param('page')?:1)));
         $this->route('/microsoft365/configuracao','POST',$admin,fn($r)=>\EducacionalERP\Infrastructure\Microsoft365\Settings::save($this->db,$this->payload($r)));
         $this->route('/microsoft365/testar','POST',$admin,fn()=>$microsoft->test());
+        $this->route('/microsoft365/alunos-existentes','GET',$admin,fn($r)=>$microsoft->previewExisting(Input::id($r->get_param('codperiodo'))));
+        $this->route('/microsoft365/alunos-existentes','POST',$admin,fn($r)=>$microsoft->enqueueExisting($this->payload($r),$this->key($r)));
         $this->route('/microsoft365/processar','POST',$admin,fn()=>$microsoft->process());
         $this->route('/microsoft365/'.$id.'/reprocessar','POST',$admin,fn($r)=>$microsoft->retry((int)$r['id']));
         $external=new \EducacionalERP\Application\ExternalPeopleApi($this->db,$this->catalog);

@@ -1,0 +1,54 @@
+const {JSDOM}=require('jsdom');
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+
+async function until(condition){
+  for(let attempt=0;attempt<60;attempt++){
+    if(condition())return;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  throw Error('A tela não recebeu o resultado esperado');
+}
+
+(async()=>{
+  const dom=new JSDOM('<main class="ederp" data-erp-screen="configuracoes"></main>',{url:'https://school.test/portal',runScripts:'outside-only'});
+  const w=dom.window,d=w.document,calls=[];
+  w.EDERP={root:'https://school.test/api/',front:true,portal:'/portal',caps:{admin:true}};
+  w.EDERPModal={defer(){},success(){}};
+  w.fetch=async(raw,options)=>{
+    const u=new URL(raw);let value;
+    if(u.pathname.endsWith('/api/configuracoes'))value={periodos:[],manual_aluno:null};
+    else if(u.pathname.endsWith('/microsoft365/configuracao'))value={configuracao:{ativo:true,credencial_pronta:true},
+      periodos:[{codperiodo:8,codigo:'2027',descricao:'2027'},{codperiodo:9,codigo:'2028',descricao:'2028'}],periodo_atual:8,items:[],total:0};
+    else if(u.pathname.endsWith('/microsoft365/alunos-existentes')){
+      if(options.method==='GET'){
+        assert.equal(u.searchParams.get('codperiodo'),'8');
+        value={disponiveis:51,na_fila:0,com_email:1};
+      }else{
+        calls.push(JSON.parse(options.body));
+        value=calls.length===1?{enfileirados:50,disponiveis:1,na_fila:50,com_email:0}:{enfileirados:1,disponiveis:0,na_fila:51,com_email:0};
+      }
+    }else throw Error('Unexpected '+u.pathname);
+    return {ok:true,json:async()=>value};
+  };
+  w.eval(fs.readFileSync(__dirname+'/../assets/workflow.js','utf8'));
+  const button=label=>[...d.querySelectorAll('button')].find(el=>el.textContent===label);
+  await until(()=>button('Microsoft 365')&&!button('Microsoft 365').disabled);
+  button('Microsoft 365').click();
+  await until(()=>button('Consultar alunos'));
+  assert.equal(button('Enfileirar alunos').disabled,true);
+  button('Consultar alunos').click();
+  await until(()=>!button('Enfileirar alunos').disabled);
+  const period=button('Consultar alunos').parentElement.querySelector('[name="codperiodo"]');
+  period.value='9';period.dispatchEvent(new w.Event('change'));
+  assert.equal(button('Enfileirar alunos').disabled,true);
+  period.value='8';period.dispatchEvent(new w.Event('change'));
+  button('Consultar alunos').click();
+  await until(()=>!button('Enfileirar alunos').disabled);
+  button('Enfileirar alunos').click();
+  await until(()=>d.body.textContent.includes('51 aluno(s) incluído(s) na fila.'));
+  await until(()=>button('Enfileirar alunos').disabled);
+  assert.deepEqual(calls,[{codperiodo:'8'},{codperiodo:'8'}]);
+  dom.window.close();
+  console.log('MICROSOFT365_EXISTING_UI_OK');
+})().catch(error=>{console.error(error);process.exitCode=1;});
