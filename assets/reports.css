@@ -45,6 +45,15 @@
 .erp-reports .erp-installment-report-table tfoot :is(td,th){background:#e8e8e8;border-top:1px solid #bdbdbd;font-weight:700}
 .erp-reports .erp-installment-report-table tfoot td{text-align:right}
 .erp-installment-report-month{margin:.75rem 0 0;font-size:1rem}
+.erp-reports .erp-detailed-installment-table{width:100%;min-width:910px}
+.erp-detailed-installment-table :is(td,th):is(:nth-child(n+4):nth-child(-n+7),:last-child:not([colspan])){text-align:right;white-space:nowrap}
+.erp-detailed-installment-table :is(td,th):nth-child(8){white-space:nowrap}
+.erp-detailed-installment-table td:nth-child(7){font-weight:700}
+.erp-reports .erp-detailed-installment-table tbody tr:nth-child(even) td{background:#fff}
+.erp-report-payment-status{display:inline-block;padding:3px 8px;border-radius:12px;font-size:.8rem;font-weight:600;white-space:nowrap}
+.erp-report-payment-status.baixado{background:#dcfce7;color:#166534}
+.erp-report-payment-status.vencido{background:#fee2e2;color:#991b1b}
+.erp-report-payment-status.em_aberto{background:#fef3c7;color:#854d0e}
 .erp-clearance-sheet{max-width:56rem}
 .erp-personal-clearance{margin-top:1.25rem}
 .erp-clearance-sheet h3{margin:1rem 0;text-align:center;text-transform:uppercase}

@@ -2,12 +2,12 @@
 declare(strict_types=1);
 namespace EducacionalERP\Infrastructure\WordPress;
 
-use EducacionalERP\Application\AnnualClearance;
+use EducacionalERP\Application\{AnnualClearance,InstallmentReport};
 use EducacionalERP\Domain\RuleViolation;
 
 final class ReportPolicy
 {
-    public const REPORTS=['assinaturas'=>'Lista de assinaturas','alunos'=>'Alunos','parcelas'=>'Parcelas','quitacao_anual'=>AnnualClearance::TITLE,'contratos'=>'Contratos'];
+    public const REPORTS=['assinaturas'=>'Lista de assinaturas','alunos'=>'Alunos','parcelas'=>'Parcelas','parcelas_detalhadas'=>InstallmentReport::DETAIL_TITLE,'quitacao_anual'=>AnnualClearance::TITLE,'contratos'=>'Contratos'];
     public const OPTION='ederp_report_policy';
 
     public static function settings():array

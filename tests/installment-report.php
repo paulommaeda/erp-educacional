@@ -5,10 +5,10 @@ require dirname(__DIR__).'/autoload.php';
 require __DIR__.'/fixtures/financial-dashboard.php';
 
 use EducacionalERP\Application\{Coligadas,InstallmentReport};
-use EducacionalERP\Domain\RuleViolation;
+use EducacionalERP\Domain\{Input,RuleViolation};
 use EducacionalERP\Infrastructure\Database\Database;
-use EducacionalERP\Infrastructure\Pdf\InstallmentReportPdf;
-use EducacionalERP\Infrastructure\WordPress\Access;
+use EducacionalERP\Infrastructure\Pdf\{DetailedInstallmentReportPdf,InstallmentReportPdf};
+use EducacionalERP\Infrastructure\WordPress\{Access,ReportPolicy};
 
 function reportCheck(bool $ok,string $label):void
 {
@@ -80,3 +80,43 @@ reportCheck(preg_match_all('~/Type /Page\b~',$splitPdf)===2&&count($pages)===2
     &&str_contains($pages[1],'Total geral')&&str_contains($pages[1],'R$ 7.194,50'),
     'PDF mantém a última parcela junto dos totais quando há quebra de página');
 if($path=getenv('EDERP_INSTALLMENT_REPORT_PDF'))file_put_contents($path,$pdf);
+
+reportCheck(ReportPolicy::validate(['parcelas_detalhadas'])===['parcelas_detalhadas'],'relatório detalhado pode ser liberado separadamente');
+$detailed=fn(array $filters=[])=>$report->details(InstallmentReport::detailFilters($filters));
+$part=$detailed(['turma'=>$f['class'],'aluno'=>$student,'competencia'=>'2026-12','vencimento_inicio'=>'2027-01-20','vencimento_fim'=>'2027-01-20']);
+reportCheck(count($part)===1&&array_slice($part[0]['columns'],0,8)===['DASH-A','ALUNO DASH-A',$db->get('turmas',$f['class'])['nome'],
+    'R$ 1.353,00','R$ 200,00','R$ 350,00','R$ 803,00','20/01']&&$part[0]['columns'][9]==='R$ 100,00',
+    'competência gravada e faixa de vencimento são independentes e conciliam o valor de duas baixas parciais');
+$discounts=new \EducacionalERP\Application\ContractDiscounts($db,new \EducacionalERP\Application\Operations($db));
+$today=Input::today();
+$future=(new DateTimeImmutable($today))->modify('+1 day')->format('Y-m-d');
+$db->update('lancamentos',$f['titles']['a'][4],['vencimento'=>$future]);
+foreach(['350.00','50.00'] as $amount){
+    $discounts->add((int)$f['a']['idcontrato'],['nome'=>'Desconto '.$amount,'valor'=>$amount,'parcela_inicio'=>4,'parcela_fim'=>4],bin2hex(random_bytes(16)));
+}
+$combined=$detailed(['aluno'=>$student,'competencia'=>'2027-02','vencimento_inicio'=>$future,'vencimento_fim'=>$future]);
+reportCheck(count($combined)===1&&$combined[0]['columns'][5]==='R$ 400,00'&&$combined[0]['columns'][6]==='R$ 850,00',
+    'descontos acumula todos os descontos incondicionais aplicados à parcela');
+$past=(new DateTimeImmutable($today))->modify('-1 day')->format('Y-m-d');
+$db->update('lancamentos',$f['titles']['a'][2],['vencimento'=>$past]);
+$db->update('lancamentos',$f['titles']['a'][4],['vencimento'=>$today]);
+$due=$detailed(['aluno'=>$student,'status'=>'vencido','vencimento_fim'=>$past]);
+$open=$detailed(['aluno'=>$student,'status'=>'em_aberto','vencimento_inicio'=>$today]);
+$paid=$detailed(['aluno'=>$student,'status'=>'baixado']);
+reportCheck(in_array('R$ 100,00',array_column(array_column($due,'columns'),9),true)&&array_unique(array_column($due,'status'))===['vencido'],
+    'baixa parcial mantém o status vencido e informa o valor recebido');
+reportCheck(in_array(substr($today,8,2).'/'.substr($today,5,2),array_column(array_column($open,'columns'),7),true),'parcela que vence hoje aparece em aberto');
+reportCheck(in_array('R$ 1.250,00',array_column(array_column($paid,'columns'),9),true)&&count($detailed())===7,
+    'parcelas pagas exibem a baixa e títulos excluídos ou cancelados ficam fora');
+rejectReportFilter(fn()=>$detailed(['vencimento_inicio'=>'2027-02-01','vencimento_fim'=>'2027-01-31']),'intervalo invertido é recusado');
+rejectReportFilter(fn()=>$detailed(['status'=>'cancelado']),'status fora do relatório é recusado');
+Coligadas::within($company,function()use($detailed,$f){
+    reportCheck($detailed()===[],'consulta detalhada respeita a coligada');
+    rejectReportFilter(fn()=>$detailed(['turma'=>$f['class']]),'turma de outra coligada é recusada');
+});
+$detailedPdf=DetailedInstallmentReportPdf::render(array_merge($paid,$due,$open),['nome'=>'Colégio de teste']);
+preg_match_all('~\bstream\n(.*?)\nendstream\b~s',$detailedPdf,$detailedStreams);
+$detailedText=implode('',array_map('gzuncompress',$detailedStreams[1]));
+reportCheck(str_starts_with($detailedPdf,'%PDF-')&&str_contains($detailedPdf,'841.89 595.28')
+    &&str_contains($detailedText,'Valor pago')&&str_contains($detailedText,'Vencido')&&str_contains($detailedText,'Paga'),
+    'PDF A4 paisagem usa as colunas e os status da consulta');

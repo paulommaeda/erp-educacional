@@ -2,11 +2,15 @@
 declare(strict_types=1);
 namespace EducacionalERP\Application;
 
-use EducacionalERP\Domain\{Input,Money,RuleViolation,Store};
+use EducacionalERP\Domain\{FinancialStatus,Input,Money,RuleViolation,Store};
 
 final class InstallmentReport
 {
     public const COLUMNS=['RA','Aluno','Parcela original','Desconto inc.','Pontualidade','Valor líquido (sem pontualidade)'];
+    public const DETAIL_TITLE='Parcelas detalhadas';
+    public const DETAIL_COLUMNS=['RA','Aluno','Turma','V. base','Pontualidade','Descontos','Valor final','Vencimento','Status','Valor pago'];
+    public const DETAIL_STATUSES=['baixado'=>'Paga','vencido'=>'Vencido','em_aberto'=>'Em aberto'];
+    public const DETAIL_FILTERS=['turma','aluno','competencia','vencimento_inicio','vencimento_fim','status'];
     private const MONTHS=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 
     public function __construct(private Store $db) {}
@@ -40,6 +44,76 @@ final class InstallmentReport
         return $month===null?'Todos os meses':self::MONTHS[(int)substr($month,5)-1].'/'.substr($month,0,4);
     }
 
+    public static function detailFilters(array $input):array
+    {
+        $defaults=array_fill_keys(self::DETAIL_FILTERS,'');
+        $filters=array_replace($defaults,array_intersect_key($input,$defaults));
+        foreach(['turma','aluno'] as $key)if($filters[$key]!=='')$filters[$key]=(string)Input::id($filters[$key]);
+        if($filters['competencia']!=='')Input::month($filters['competencia']);
+        foreach(['vencimento_inicio','vencimento_fim'] as $key)if($filters[$key]!=='')Input::date($filters[$key]);
+        if($filters['vencimento_inicio']!==''&&$filters['vencimento_fim']!==''&&$filters['vencimento_inicio']>$filters['vencimento_fim']){
+            throw new RuleViolation('O vencimento inicial deve ser igual ou anterior ao vencimento final.');
+        }
+        $status=$filters['status'];
+        if(!is_string($status)||($status!==''&&!isset(self::DETAIL_STATUSES[$status])))throw new RuleViolation('Selecione um status válido.');
+        return $filters;
+    }
+
+    public function detailClasses():array
+    {
+        $classes=$this->db->table('turmas');
+        $periods=$this->db->table('periodos_letivos');
+        return $this->db->rows("SELECT t.idturma,t.nome,per.codigo AS periodo FROM $classes t
+            JOIN $periods per ON per.codperiodo=t.codperiodo AND per.codcoligada=t.codcoligada
+            WHERE t.codcoligada=%d ORDER BY per.data_inicio DESC,t.nome,t.idturma",[Coligadas::current()]);
+    }
+
+    public function details(array $filters):array
+    {
+        $where=$this->scope(true);
+        $args=[Coligadas::current()];
+        foreach(['turma'=>['turmas','idturma','t.idturma'],'aluno'=>['alunos','idaluno','a.idaluno']] as $key=>[$name,$id,$column]){
+            if($filters[$key]==='')continue;
+            $table=$this->db->table($name);
+            if(!$this->db->row("SELECT $id FROM $table WHERE $id=%d AND codcoligada=%d",[$filters[$key],Coligadas::current()])){
+                throw new RuleViolation('Selecione uma turma ou um aluno da coligada atual.');
+            }
+            $where.=" AND $column=%d";$args[]=$filters[$key];
+        }
+        if($filters['competencia']!==''){
+            $start=$filters['competencia'].'-01';
+            $where.=' AND p.competencia BETWEEN %s AND %s';
+            array_push($args,$start,(new \DateTimeImmutable($start))->modify('last day of this month')->format('Y-m-d'));
+        }
+        foreach(['vencimento_inicio'=>'>=','vencimento_fim'=>'<='] as $key=>$operator){
+            if($filters[$key]!==''){$where.=" AND l.vencimento$operator%s";$args[]=$filters[$key];}
+        }
+        $rows=$this->db->rows('SELECT a.ra,pe.nome,t.nome AS turma,l.codcoligada,l.valor_original,l.valor_liquido,
+            l.desconto_incondicional,l.pontualidade_snapshot,l.vencimento,l.status,l.saldo_aberto,l.valor_baixa'.$where.
+            ' ORDER BY t.nome,pe.nome,a.ra,l.vencimento,l.idlancamento',$args);
+        $result=[];
+        foreach($rows as $row){
+            $status=FinancialStatus::value($row);
+            if($filters['status']!==''&&$filters['status']!==$status)continue;
+            $base=Money::cents($row['valor_original']);
+            $discount=Money::cents($row['desconto_incondicional']);
+            $punctuality=self::plannedPunctuality($row);
+            $paid=Money::cents($row['valor_baixa']);
+            $result[]=['status'=>$status,'columns'=>[
+                $row['ra'],$row['nome'],$row['turma'],self::currency($base),self::currency($punctuality),
+                self::currency($discount),self::currency($base-$punctuality-$discount),
+                substr($row['vencimento'],8,2).'/'.substr($row['vencimento'],5,2),self::DETAIL_STATUSES[$status],
+                $paid>0?self::currency($paid):'—',
+            ]];
+        }
+        return $result;
+    }
+
+    private static function plannedPunctuality(array $row):int
+    {
+        return min(ContractDiscounts::punctuality($row),max(0,Money::cents($row['valor_liquido'])));
+    }
+
     public function sheets(?int $student,?string $month):array
     {
         $where=$this->scope();
@@ -66,7 +140,7 @@ final class InstallmentReport
             $key=$row['mes'];
             $original=Money::cents((string)$row['valor_original']);
             $net=Money::cents((string)$row['valor_liquido']);
-            $punctuality=min(ContractDiscounts::punctuality($row),max(0,$net));
+            $punctuality=self::plannedPunctuality($row);
             $groups[$key]??=['rows'=>[],'students'=>[],'original'=>0,'net'=>0];
             $groups[$key]['rows'][]=[
                 $row['ra'],$row['nome'],self::currency($original),
@@ -105,7 +179,7 @@ final class InstallmentReport
         ];
     }
 
-    private function scope():string
+    private function scope(bool $withClass=false):string
     {
         $titles=$this->db->table('lancamentos');
         $installments=$this->db->table('parcelas');
@@ -113,12 +187,13 @@ final class InstallmentReport
         $enrollments=$this->db->table('matriculas');
         $students=$this->db->table('alunos');
         $people=$this->db->table('pessoas');
+        $class=$withClass?' JOIN '.$this->db->table('turmas').' t ON t.idturma=m.idturma_atual AND t.codcoligada=m.codcoligada':'';
         return " FROM $titles l
             JOIN $installments p ON p.idparcela=l.idparcela AND p.codcoligada=l.codcoligada
             JOIN $contracts c ON c.idcontrato=p.idcontrato AND c.codcoligada=l.codcoligada
             JOIN $enrollments m ON m.idmatricula=c.idmatricula AND m.codcoligada=l.codcoligada
             JOIN $students a ON a.idaluno=m.idaluno AND a.codcoligada=l.codcoligada
-            JOIN $people pe ON pe.codpessoa=a.codpessoa
+            JOIN $people pe ON pe.codpessoa=a.codpessoa$class
             WHERE l.codcoligada=%d AND l.excluido_em IS NULL AND c.excluido_em IS NULL AND m.excluido_em IS NULL
                 AND l.status<>'cancelado'";
     }
