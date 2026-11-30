@@ -13,13 +13,19 @@ async function until(condition){
 (async()=>{
   const dom=new JSDOM('<main class="ederp" data-erp-screen="configuracoes"></main>',{url:'https://school.test/portal',runScripts:'outside-only'});
   const w=dom.window,d=w.document,calls=[];
+  let active=false;
+  const config=()=>({ativo:active,credencial_pronta:true,tenant:'fixture-tenant',client:'fixture-client',dominio:'aluno.example.test',sku:'STANDARDWOFFPACK_STUDENT',versao:0});
   w.EDERP={root:'https://school.test/api/',front:true,portal:'/portal',caps:{admin:true}};
   w.EDERPModal={defer(){},success(){}};
   w.fetch=async(raw,options)=>{
     const u=new URL(raw);let value;
     if(u.pathname.endsWith('/api/configuracoes'))value={periodos:[],manual_aluno:null};
-    else if(u.pathname.endsWith('/microsoft365/configuracao'))value={configuracao:{ativo:true,credencial_pronta:true},
-      periodos:[{codperiodo:8,codigo:'2027',descricao:'2027'},{codperiodo:9,codigo:'2028',descricao:'2028'}],periodo_atual:8,items:[],total:0};
+    else if(u.pathname.endsWith('/microsoft365/configuracao')){
+      if(options.method==='POST'){
+        active=JSON.parse(options.body).ativo;
+        value=config();
+      }else value={configuracao:config(),periodos:[{codperiodo:8,codigo:'2027',descricao:'2027'},{codperiodo:9,codigo:'2028',descricao:'2028'}],periodo_atual:8,items:[],total:0};
+    }
     else if(u.pathname.endsWith('/microsoft365/alunos-existentes')){
       if(options.method==='GET'){
         assert.equal(u.searchParams.get('codperiodo'),'8');
@@ -36,7 +42,16 @@ async function until(condition){
   await until(()=>button('Microsoft 365')&&!button('Microsoft 365').disabled);
   button('Microsoft 365').click();
   await until(()=>button('Consultar alunos'));
+  assert.ok(d.body.textContent.includes('Alunos já matriculados'));
+  assert.match(d.body.textContent,/Para enfileirar alunos, marque/);
   assert.equal(button('Enfileirar alunos').disabled,true);
+  button('Consultar alunos').click();
+  await until(()=>d.body.textContent.includes('51 para incluir'));
+  assert.equal(button('Enfileirar alunos').disabled,true);
+  const enable=d.querySelector('[name="ativo"]');
+  enable.checked=true;
+  enable.closest('form').querySelector('[type="submit"]').click();
+  await until(()=>active&&!d.body.textContent.includes('Para enfileirar alunos, marque'));
   button('Consultar alunos').click();
   await until(()=>!button('Enfileirar alunos').disabled);
   const period=button('Consultar alunos').parentElement.querySelector('[name="codperiodo"]');

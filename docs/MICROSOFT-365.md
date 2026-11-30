@@ -27,9 +27,9 @@ Referências da Microsoft para [criar usuários](https://learn.microsoft.com/gra
 
 ## Incluir alunos já matriculados
 
-Com a integração ativa, em **Configurações → Microsoft 365 → Alunos já matriculados**, selecione o período e clique em **Consultar alunos**. A prévia considera matrículas abertas no período da coligada selecionada. Ela mostra quantos alunos podem ser incluídos, quantos já estão na integração e quantos dos novos cadastros já informam um endereço institucional.
+Em **Configurações → Microsoft 365 → Alunos já matriculados**, selecione o período e clique em **Consultar alunos**. A prévia fica disponível com a configuração salva, mesmo com a automação desativada. Ela considera matrículas abertas no período da coligada selecionada e mostra quantos alunos podem ser incluídos, quantos já estão na integração e quantos dos novos cadastros já informam um endereço institucional.
 
-Clique em **Enfileirar alunos** para incluir o período em lotes. O WordPress processa a criação em segundo plano. **Processar fila** executa um lote de envios na hora. Um e-mail da ficha no domínio configurado é usado se a conta ainda não existir. Se o ERP encontrar uma conta preexistente no Microsoft 365 para o endereço da ficha ou para o endereço sugerido, ela fica para conferência antes de qualquer criação. Contas já vinculadas seguem o fluxo normal de rematrícula e transferência.
+Para incluir o período em lotes, marque **Criar na matrícula e excluir na transferência externa**, salve a configuração e clique em **Enfileirar alunos** após a consulta. O WordPress processa a criação em segundo plano. **Processar fila** executa um lote de envios na hora. Um e-mail da ficha no domínio configurado é usado se a conta ainda não existir. Se o ERP encontrar uma conta preexistente no Microsoft 365 para o endereço da ficha ou para o endereço sugerido, ela fica para conferência antes de qualquer criação. Contas já vinculadas seguem o fluxo normal de rematrícula e transferência.
 
 ## Primeiro acesso e conferência
 
