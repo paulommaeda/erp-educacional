@@ -5,7 +5,7 @@ namespace EducacionalERP\Presentation\Portal;
 use EducacionalERP\Application\{AnnualClearance,Coligadas,ContractFinancialSummary,Contracts,EnrollmentReports,InstallmentReport,Operations,SchoolSettings,StudentRoster};
 use EducacionalERP\Domain\{Input,RuleViolation,Store};
 use EducacionalERP\Infrastructure\Database\Database;
-use EducacionalERP\Infrastructure\Pdf\{AnnualClearancePdf,ContractsReportPdf,EnrollmentSignaturesPdf,InstallmentReportPdf,StudentRosterPdf};
+use EducacionalERP\Infrastructure\Pdf\{AnnualClearancePdf,ContractsReportPdf,DetailedInstallmentReportPdf,EnrollmentSignaturesPdf,InstallmentReportPdf,StudentRosterPdf};
 use EducacionalERP\Infrastructure\WordPress\{Access,MenuPolicy,ReportPolicy,SchemaMigration,SchoolIdentity};
 
 final class Reports
@@ -39,6 +39,11 @@ final class Reports
         }
         if($report==='parcelas'){
             self::installments(new InstallmentReport($db),add_query_arg('relatorio',$report,$url));
+            echo '</section>';
+            return;
+        }
+        if($report==='parcelas_detalhadas'){
+            self::detailedInstallments(new InstallmentReport($db),add_query_arg('relatorio',$report,$url));
             echo '</section>';
             return;
         }
@@ -196,6 +201,69 @@ final class Reports
             }
             echo '</tfoot></table></div></article>';
         }
+    }
+
+    private static function detailedInstallmentFilters(array $input):array
+    {
+        $filters=[];
+        foreach(InstallmentReport::DETAIL_FILTERS as $key){
+            if(array_key_exists('parc_'.$key,$input))$filters[$key]=$input['parc_'.$key];
+        }
+        return InstallmentReport::detailFilters($filters);
+    }
+
+    private static function detailedInstallments(InstallmentReport $service,string $url):void
+    {
+        $rows=null;$error='';
+        try{
+            $filters=self::detailedInstallmentFilters($_GET);
+            if(isset($_GET['parc_status']))$rows=$service->details($filters);
+        }catch(RuleViolation $e){
+            $error=$e->getMessage();
+            $filters??=InstallmentReport::detailFilters([]);
+        }
+        self::openFilters($url);
+        $classes=[];$students=[];
+        foreach($service->detailClasses() as $item)$classes[$item['idturma']]=$item['nome'].' · '.$item['periodo'];
+        foreach($service->students() as $item)$students[$item['idaluno']]=$item['nome'].' · RA '.$item['ra'];
+        foreach([
+            'turma'=>['Turma',[''=>'Todas']+$classes],
+            'aluno'=>['Aluno',[''=>'Todos']+$students],
+            'status'=>['Status',[''=>'Todos']+InstallmentReport::DETAIL_STATUSES],
+        ] as $key=>[$label,$options]){
+            echo '<label>'.esc_html($label).'<select name="parc_'.esc_attr($key).'">';
+            foreach($options as $value=>$name)echo '<option value="'.esc_attr((string)$value).'"'.selected($filters[$key],$value,false).'>'.esc_html($name).'</option>';
+            echo '</select></label>';
+        }
+        foreach(['competencia'=>['Competência','month'],'vencimento_inicio'=>['Vencimento de','date'],'vencimento_fim'=>['Vencimento até','date']] as $key=>[$label,$type]){
+            echo '<label>'.esc_html($label).'<input name="parc_'.esc_attr($key).'" type="'.esc_attr($type).'" value="'.esc_attr($filters[$key]).'"></label>';
+        }
+        $download=['relatorio_pdf'=>wp_create_nonce(self::detailedInstallmentNonce($filters))];
+        foreach($filters as $key=>$value)$download['parc_'.$key]=$value;
+        self::closeFilters($rows===null?null:add_query_arg($download,$url));
+        if($error)echo '<p class="erp-feedback error" role="alert">'.esc_html($error).'</p>';
+        echo '</section>';
+        if($rows===null)return;
+        echo '<article class="erp-signature-sheet erp-roster-sheet" aria-label="Parcelas detalhadas">'.self::logo().'<h3>Parcelas detalhadas</h3>'
+            .'<div class="erp-roster-scroll" role="region" aria-label="Tabela de parcelas detalhadas" tabindex="0"><table class="erp-roster-table erp-detailed-installment-table"><thead><tr>';
+        foreach(InstallmentReport::DETAIL_COLUMNS as $column)echo '<th scope="col">'.esc_html($column).'</th>';
+        echo '</tr></thead><tbody>';
+        foreach($rows as $row){
+            echo '<tr>';
+            foreach($row['columns'] as $column=>$value){
+                echo $column===8
+                    ?'<td><span class="erp-report-payment-status '.esc_attr($row['status']).'">'.esc_html($value).'</span></td>'
+                    :'<td>'.esc_html($value).'</td>';
+            }
+            echo '</tr>';
+        }
+        if(!$rows)echo '<tr><td colspan="'.count(InstallmentReport::DETAIL_COLUMNS).'">Nenhuma parcela encontrada para os filtros selecionados.</td></tr>';
+        echo '</tbody></table></div></article>';
+    }
+
+    private static function detailedInstallmentNonce(array $filters):string
+    {
+        return 'ederp_relatorio_parcelas_detalhadas_'.Coligadas::current().'_'.hash('sha256',serialize($filters));
     }
 
     private static function contractFilters(Store $db,array $input):array
@@ -560,6 +628,11 @@ final class Reports
                 self::verifyPdf(self::installmentNonce($student,$month));
                 $pdf=InstallmentReportPdf::render((new InstallmentReport($db))->sheets($student,$month),$school);
                 $name='parcelas-'.($month??'todos-os-meses').($student===null?'':'-aluno-'.$student).'.pdf';
+            }elseif($report==='parcelas_detalhadas'){
+                $filters=self::detailedInstallmentFilters($_GET);
+                self::verifyPdf(self::detailedInstallmentNonce($filters));
+                $pdf=DetailedInstallmentReportPdf::render((new InstallmentReport($db))->details($filters),$school);
+                $name='parcelas-detalhadas.pdf';
             }elseif($report==='contratos'){
                 [$values,$query]=self::contractFilters($db,$_GET);
                 self::verifyPdf(self::contractsNonce($values));

@@ -1,4 +1,4 @@
-# ERP Educacional — 0.19.63
+# ERP Educacional — 0.19.64
 
 Portal Journey para gestão acadêmica e financeira em tabelas customizadas WordPress. PHP 8.1+, 64 bits; WordPress 6.4+; MySQL 5.7+ / MariaDB 10.3+, tabelas InnoDB. Versão para homologação.
 
@@ -23,6 +23,8 @@ Quando nome e nascimento identificam um único aluno ativo na coligada, o víncu
 Em **Configurar formulário público**, selecione o **Gerente financeiro para aprovação por e-mail** entre os usuários autorizados a decidir. Em **Perfis e acessos**, marque **Conferir requerimentos de bolsa e enviar ao gerente** para o Comercial. Na análise do pedido, o Comercial marca **Conferido pelo Comercial** e confirma o envio. Só então o ERP envia ao gerente um link individual válido por 48 horas. O gerente pode ver o resumo e confirmar a decisão sem entrar no ERP. Pedidos sem aluno vinculado dependem do vínculo antes da aprovação. O histórico registra quem conferiu o pedido, o gerente vinculado à decisão e a referência do link. Mantenha o link em sigilo, pois quem o receber poderá usá-lo enquanto estiver válido.
 
 ## Relatórios
+
+Em **Parcelas detalhadas**, filtre por turma, aluno, competência, vencimento e status. O relatório mostra uma linha por parcela, o valor após pontualidade e descontos incondicionais e o montante já pago. A consulta em tela e o PDF usam os mesmos filtros. Libere o relatório em **Perfis e acessos**.
 
 Em **Perfis e acessos**, abra o perfil e marque os relatórios desejados na seção **Relatórios**. O acesso é definido por relatório para a prévia e o PDF.
 
