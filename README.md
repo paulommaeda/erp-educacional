@@ -1,4 +1,6 @@
-# ERP Educacional — 0.19.65
+# ERP Educacional - 0.19.66
+
+Em **Matrículas → Checklist de matrículas**, consulte as etapas por período letivo, turma, nome ou RA. Os checks indicam a matrícula, o envio dos documentos aplicáveis, a entrega dos convites de acesso, a confirmação de senha no primeiro acesso e a assinatura do contrato. Convites e confirmações de senha são conferidos para o aluno e os responsáveis acadêmico e financeiro.
 
 Portal Journey para gestão acadêmica e financeira em tabelas customizadas WordPress. PHP 8.1+, 64 bits; WordPress 6.4+; MySQL 5.7+ / MariaDB 10.3+, tabelas InnoDB. Versão para homologação.
 

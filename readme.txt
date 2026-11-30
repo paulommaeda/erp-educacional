@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.65
+Stable tag: 0.19.66
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,9 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.66 =
+* Checklist de matrículas por período, turma e aluno, com checks automáticos de matrícula, documentos, convites de acesso, senhas e contrato assinado.
 
 = 0.19.65 =
 * Seleção de campos em Alunos para tela, PDF e Excel. Exportação em XLSX nos relatórios com tabelas, conforme os filtros da prévia.
