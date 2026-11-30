@@ -54,3 +54,4 @@ $_GET=['erp_key'=>'invalid','erp_login'=>'family'];$html=Authentication::render(
 $_GET=[];$html=Authentication::render('LOGO','recuperar_senha');okA(str_contains($html,'<h1>Recuperar senha</h1>')&&!str_contains($html,'name="password"')&&!str_contains($html,'wp-login.php'),'recuperação permanece no portal com o novo layout');
 
 $_GET=['erp_key'=>'valid-key','erp_login'=>'lucas.aluno','erp_primeiro_acesso'=>'1'];$html=Authentication::render('LOGO','redefinir_senha');okA(str_contains($html,'Criar senha de acesso')&&str_contains($html,'LUCAS ALUNO')&&str_contains($html,'lucas.aluno')&&str_contains($html,'erp_primeiro_acesso'),'primeiro acesso identifica a conta e permanece no portal');
+$_GET=['m365_acesso'=>'34'];$html=Authentication::render('LOGO','inicio');okA(str_contains($html,'name="m365_acesso" value="34"'),'login preserva o destino de primeiro acesso ao Microsoft 365');

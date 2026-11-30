@@ -14,7 +14,7 @@ Referências da Microsoft para [criar usuários](https://learn.microsoft.com/gra
 
 ## Configurar no ERP
 
-1. Atualize o plugin e conclua a migração para o esquema 56 no painel do WordPress. No `wp-config.php` do ERP autorizado, informe a URL exata do site e a credencial do aplicativo. Use o valor do segredo, e não seu identificador. Exemplo com a credencial armazenada na variável de ambiente `ERP_MICROSOFT365_SECRET` do servidor.
+1. Atualize o plugin e conclua a migração para o esquema 57 no painel do WordPress. No `wp-config.php` do ERP autorizado, informe a URL exata do site e a credencial do aplicativo. Use o valor do segredo, e não seu identificador. Exemplo com a credencial armazenada na variável de ambiente `ERP_MICROSOFT365_SECRET` do servidor.
 
    ```php
    define('EDERP_M365_SITE_URL', 'https://erp.exemplo.com.br');
@@ -33,6 +33,10 @@ Com a credencial configurada, clique em **Enfileirar alunos** após a consulta. 
 
 ## Primeiro acesso e conferência
 
-Depois de confirmada a criação da caixa, o administrador redefine a senha no **Centro de administração do Microsoft 365 → Usuários → Usuários ativos** e entrega a credencial de primeiro acesso pelo canal adotado pelo colégio. A senha inicial aleatória usada na criação não fica armazenada no ERP.
+Na **Fila do Microsoft 365**, abra **Acesso inicial** ao lado da conta. Para contas criadas a partir da versão 0.19.74, a senha temporária fica cifrada até ser exibida uma única vez, por até sete dias depois de confirmada a caixa. A Microsoft solicita que o aluno troque a senha no primeiro login.
+
+Para notificar a família automaticamente, marque **Avisar responsáveis quando a caixa estiver pronta** em **Configurações → Microsoft 365** e salve. O WordPress envia a mensagem aos responsáveis acadêmicos e financeiros vigentes com e-mail cadastrado. A mensagem contém o usuário institucional, o endereço do Outlook e um link para o Portal Escolar, onde o responsável entra com a própria conta para consultar a senha. A coluna **Aviso aos responsáveis** mostra o resultado do envio.
+
+Para contas criadas em versões anteriores, ou cujo acesso inicial expirou ou já foi exibido, gere uma nova senha temporária em **Centro de administração do Microsoft 365 → Usuários → Usuários ativos → Redefinir senha** e entregue pelo canal adotado pelo colégio.
 
 Se faltarem licenças, a matrícula segue confirmada e a fila mostra o motivo. Se o Graph aceitar a criação, mas a caixa ainda não tiver sido provisionada, a fila aguarda a confirmação antes de marcar o checklist. Divergências entre a conta encontrada e o identificador de propriedade do ERP vão para conferência. O ERP não faz exclusão permanente pelo Graph.

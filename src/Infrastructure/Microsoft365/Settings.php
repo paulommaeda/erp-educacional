@@ -17,7 +17,7 @@ final class Settings
         // The screen and worker must see the stored revision even with a stale options cache.
         $raw=$wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",self::OPTION));
         if($wpdb->last_error)throw new RuleViolation('Não foi possível ler a configuração do Microsoft 365 no banco.');
-        return array_replace(['ativo'=>false,'tenant'=>'','client'=>'','dominio'=>'','sku'=>self::SKU,'versao'=>0],(array)maybe_unserialize($raw));
+        return array_replace(['ativo'=>false,'avisar_responsaveis'=>false,'tenant'=>'','client'=>'','dominio'=>'','sku'=>self::SKU,'versao'=>0],(array)maybe_unserialize($raw));
     }
 
     public static function uuid(mixed $value):string
@@ -63,7 +63,8 @@ final class Settings
             $old=self::read();
             if((string)($data['versao']??'')!==(string)$old['versao'])throw new RuleViolation('Configuração alterada. Recarregue a tela.');
             $enabled=$data['ativo']??false;
-            if(!is_bool($enabled))throw new RuleViolation('Situação da integração inválida.');
+            $notify=$data['avisar_responsaveis']??$old['avisar_responsaveis'];
+            if(!is_bool($enabled)||!is_bool($notify))throw new RuleViolation('Situação da integração inválida.');
             $tenant=self::uuid($data['tenant']??null);$client=self::uuid($data['client']??null);
             $domain=strtolower(trim((string)($data['dominio']??'')));$sku=strtoupper(trim((string)($data['sku']??'')));
             if(!preg_match('/^(?=.{1,125}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/D',$domain))throw new RuleViolation('Informe o domínio verificado para os e-mails dos alunos.');
@@ -73,7 +74,7 @@ final class Settings
             if(function_exists('wp_cache_delete')){
                 foreach([self::OPTION,'alloptions','notoptions'] as $bucket)wp_cache_delete($bucket,'options');
             }
-            $next=['ativo'=>$enabled,'tenant'=>$tenant,'client'=>$client,'dominio'=>$domain,'sku'=>$sku,'versao'=>(int)$old['versao']+1];
+            $next=['ativo'=>$enabled,'avisar_responsaveis'=>$notify,'tenant'=>$tenant,'client'=>$client,'dominio'=>$domain,'sku'=>$sku,'versao'=>(int)$old['versao']+1];
             update_option(self::OPTION,$next,false);
             $saved=self::show();
             if(array_intersect_key($saved,$next)!==$next)throw new RuleViolation('O banco não confirmou a gravação da configuração do Microsoft 365.');
