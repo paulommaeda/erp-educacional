@@ -1,4 +1,4 @@
-# ERP Educacional - 0.19.71
+# ERP Educacional - 0.19.72
 
 Em **Configurações → Microsoft 365**, configure a criação automática de e-mails de estudantes e a exclusão recuperável das contas gerenciadas pelo ERP após transferência externa. A mesma tela permite consultar e incluir alunos que já estavam matriculados, por período letivo. A integração começa desativada. Veja [configuração e primeiro acesso](docs/MICROSOFT-365.md).
 
