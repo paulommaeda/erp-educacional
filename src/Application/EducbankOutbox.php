@@ -6,6 +6,8 @@ use EducacionalERP\Infrastructure\Educbank\Settings;
 /** Durable intent in the same transaction as the ERP mutation. Never performs HTTP. */
 final class EducbankOutbox
 {
+    public const WAITING_SIGNATURE='espera_assinatura';
+    private const SIGNED_CONTRACT="c.status='ativo' AND c.assinado_em IS NOT NULL AND c.excluido_em IS NULL";
     private static int $suspended=0;
     public function __construct(private Store $db){}
     public static function without(callable $work):mixed {self::$suspended++;try{return $work();}finally{self::$suspended--;}}
@@ -32,21 +34,35 @@ final class EducbankOutbox
     public function enrollment(int $id,bool $invoices=false):void
     {
         $m=$this->db->get('matriculas',$id);if(!empty($m['excluido_em']))return;$s=Settings::read((int)$m['codcoligada']);if(!$s['ativo'])return;
-        $this->put($m,$s,'matricula',$id,null);
-        if($invoices)foreach($this->db->rows('SELECT l.idlancamento FROM '.$this->db->table('lancamentos').' l JOIN '.$this->db->table('parcelas').' p ON p.idparcela=l.idparcela JOIN '.$this->db->table('contratos').' c ON c.idcontrato=p.idcontrato WHERE c.idmatricula=%d AND l.excluido_em IS NULL',[$id]) as $row)$this->put($m,$s,'fatura',(int)$row['idlancamento'],(int)$row['idlancamento']);
+        $this->put($m,$s,'matricula',$id,null,$this->signedContracts($id)!==[]);
+        if($invoices)foreach($this->titles('c.idmatricula',$id) as $row)$this->put($m,$s,'fatura',(int)$row['idlancamento'],(int)$row['idlancamento'],(bool)$row['assinado']);
     }
     public function invoice(int $id):void
     {
-        $r=$this->db->row('SELECT c.idmatricula FROM '.$this->db->table('lancamentos').' l JOIN '.$this->db->table('parcelas').' p ON p.idparcela=l.idparcela JOIN '.$this->db->table('contratos').' c ON c.idcontrato=p.idcontrato WHERE l.idlancamento=%d AND l.excluido_em IS NULL',[$id]);if(!$r)return;
+        $r=$this->titles('l.idlancamento',$id)[0]??null;if(!$r)return;
         $m=$this->db->get('matriculas',(int)$r['idmatricula']);if(!empty($m['excluido_em']))return;$s=Settings::read((int)$m['codcoligada']);if(!$s['ativo'])return;
         // A fresh bill always depends on the enrollment, including deferred renewal installments.
-        $this->put($m,$s,'matricula',(int)$m['idmatricula'],null);$this->put($m,$s,'fatura',$id,$id);
+        $this->put($m,$s,'matricula',(int)$m['idmatricula'],null,(bool)$r['assinado']||$this->signedContracts((int)$m['idmatricula'])!==[]);
+        $this->put($m,$s,'fatura',$id,$id,(bool)$r['assinado']);
     }
-    private function put(array $m,array $s,string $type,int $local,?int $title):void
+    public function signedContracts(int $enrollment):array
+    {
+        return $this->db->rows('SELECT c.idcontrato,c.parcelas_geradas FROM '.$this->db->table('contratos').' c WHERE c.idmatricula=%d AND '.self::SIGNED_CONTRACT.' ORDER BY c.idcontrato',[$enrollment]);
+    }
+    public function hasSignedTitle(int $title):bool
+    {
+        return (bool)($this->titles('l.idlancamento',$title)[0]['assinado']??false);
+    }
+    private function titles(string $column,int $id):array
+    {
+        return $this->db->rows('SELECT l.idlancamento,c.idmatricula,CASE WHEN '.self::SIGNED_CONTRACT.' THEN 1 ELSE 0 END AS assinado FROM '.$this->db->table('lancamentos').' l JOIN '.$this->db->table('parcelas').' p ON p.idparcela=l.idparcela JOIN '.$this->db->table('contratos').' c ON c.idcontrato=p.idcontrato WHERE '.$column.'=%d AND l.excluido_em IS NULL',[$id]);
+    }
+    private function put(array $m,array $s,string $type,int $local,?int $title,bool $signed):void
     {
         $q=$this->db->table('educbank_fila');$values=[$m['codcoligada'],$s['ambiente'],Settings::scope($s)['tenant'],$type,$local,$m['idmatricula']];
         $titleSql=$title===null?'NULL':'%d';if($title!==null)$values[]=$title;$values[]=(string)$local;
-        $this->db->query("INSERT INTO $q (codcoligada,ambiente,tenant,tipo,idlocal,idmatricula,idlancamento,external_id) VALUES (%d,%s,%s,%s,%d,%d,$titleSql,%s) ON DUPLICATE KEY UPDATE geracao=geracao+1,status='pendente',proxima_tentativa=NULL,erro=NULL,versao=versao+1",$values);
+        $state=$signed?'pendente':self::WAITING_SIGNATURE;
+        $this->db->query("INSERT INTO $q (codcoligada,ambiente,tenant,tipo,idlocal,idmatricula,idlancamento,external_id,status) VALUES (%d,%s,%s,%s,%d,%d,$titleSql,%s,%s) ON DUPLICATE KEY UPDATE geracao=geracao+1,status=CASE WHEN idremoto IS NOT NULL OR identidade_hash IS NOT NULL THEN 'pendente' ELSE %s END,proxima_tentativa=NULL,erro=NULL,versao=versao+1",[...$values,$state,$state]);
     }
     public static function refresh(Store $db,int $company):void
     {

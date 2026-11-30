@@ -1,4 +1,4 @@
-# Integração Educbank — 0.18.0
+# Integração Educbank
 
 ## Configurar
 
@@ -37,7 +37,7 @@ O líquido continua sendo original menos desconto incondicional. A pontualidade 
 ## Fluxo e proteção contra duplicação
 
 - Inserções/alterações do banco registram a intenção de sincronização em `educbank_fila`, na mesma transação do ERP. Não há HTTP segurando a transação acadêmica/financeira.
-- O processamento cria primeiro a matrícula. Faturas aguardam a confirmação do UUID dela.
+- A assinatura eletrônica confirmada ou o registro manual da assinatura libera o envio. A fila cria primeiro a matrícula e envia as faturas após a confirmação do UUID dela. Para faturas, vale a assinatura do contrato da própria parcela.
 - O worker consulta `externalId` antes de qualquer POST. Respostas perdidas depois da criação são reconciliadas com matrícula/aluno/CNPJ/contrato, sem aceitar silenciosamente outro registro com o mesmo identificador.
 - Vínculos únicos por coligada, ambiente, tenant, tipo e ID local. Sandbox e produção não compartilham UUIDs. Uma mudança de tenant com vínculos existentes exige migração, em vez de reenviar o histórico para outro destino.
 - Alterações de turma e RF atualizam a matrícula e as faturas abertas. Valor original, bolsa, pontualidade e vencimento atualizam a mesma fatura por PUT.
@@ -46,7 +46,7 @@ O líquido continua sendo original menos desconto incondicional. A pontualidade 
 - O processamento tem trava por coligada/ambiente/tenant, lotes pequenos e retentativa com intervalo crescente. Após oito falhas, exige conferência. **Reprocessar** recoloca o registro na fila.
 - Credenciais são criptografadas com AES-256-GCM e chave derivada do salt WordPress. Tokens não aparecem nas respostas ou exportações. Trocar os salts exige cadastrar os tokens novamente.
 
-Rematrícula continua criando contrato sem parcelas. A matrícula pode ser enviada ao Educbank imediatamente; as faturas só entram na fila depois que o financeiro gera as parcelas definitivas.
+Na rematrícula, o contrato começa sem parcelas. Com a integração ativa, a fila gera as parcelas definitivas automaticamente após a assinatura. As parcelas já geradas são reaproveitadas. A situação **Aguardando assinatura** indica que a emissão está bloqueada até a confirmação. Vínculos remotos já confirmados continuam disponíveis para atualização, retorno e cancelamento. Para incluir contratos assinados de períodos anteriores que ainda não estão na fila, use **Matrículas já existentes**.
 
 ## Limites desta etapa
 

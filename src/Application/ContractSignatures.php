@@ -184,7 +184,7 @@ final class ContractSignatures
             if($status==='signed'&&!ContractText::signed($c)&&empty($c['excluido_em'])&&$c['status']==='ativo'&&hash_equals($row['revisao_hash'],self::fingerprint($c))){
                 $mark=['assinado_em'=>$signed,'assinado_por_wp_user_id'=>null,'assinado_por_nome'=>$row['responsavel_nome'],
                     'assinatura_texto_hash'=>hash('sha256',$c['termo_snapshot']),'assinatura_numero_snapshot'=>$c['numero']];
-                EducbankOutbox::without(fn()=>$this->db->update('contratos',$cid,$mark));
+                $this->db->update('contratos',$cid,$mark);
                 $values['vinculado']=1;
                 $this->db->audit('contratos',$cid,'assinatura_eletronica',null,['idenvio'=>$id,'original_hash'=>$known['original_hash'],'final_hash'=>$final],hash('sha256',$row['referencia'].':'.$status));
             }

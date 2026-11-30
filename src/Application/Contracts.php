@@ -143,7 +143,7 @@ final class Contracts
             $name=trim(strip_tags((string)(wp_get_current_user()->display_name??'')));
             $name=$name!==''&&preg_match('/^.{1,191}/us',$name,$parts)?$parts[0]:'Usuário '.get_current_user_id();
             $fields=['assinado_em'=>gmdate('Y-m-d H:i:s'),'assinado_por_wp_user_id'=>get_current_user_id(),'assinado_por_nome'=>$name,'assinatura_texto_hash'=>hash('sha256',$c['termo_snapshot']),'assinatura_numero_snapshot'=>$c['numero']];
-            EducbankOutbox::without(fn()=>$this->db->update('contratos',$id,$fields));$this->db->audit('contratos',$id,'registrar_assinatura_texto',['versao'=>$c['versao'],'idmodelo'=>$c['idmodelo'],'modelo_versao'=>$c['modelo_versao_snapshot']],$fields,$key);
+            $this->db->update('contratos',$id,$fields);$this->db->audit('contratos',$id,'registrar_assinatura_texto',['versao'=>$c['versao'],'idmodelo'=>$c['idmodelo'],'modelo_versao'=>$c['modelo_versao_snapshot']],$fields,$key);
             return ['idcontrato'=>(string)$id]+$fields+['ja_assinado'=>false];
         });}));
     }
