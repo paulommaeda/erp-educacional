@@ -71,7 +71,9 @@ final class Microsoft365Accounts
         Access::requireAdmin();$period=Input::id($data['codperiodo']??null);
         return Settings::lock($this->db,fn()=>$this->db->atomic(fn()=>(new Operations($this->db))->run($key,'microsoft365_incluir_alunos',
             ['codperiodo'=>$period,'codcoligada'=>Coligadas::current()],function()use($period){
-                $s=Settings::read();[$from,$scope]=$this->existingScope($period,$s);
+                $s=Settings::read();
+                if(!Settings::ready()||!$s['ativo'])throw new RuleViolation('Ative a integração Microsoft 365 para incluir alunos já matriculados.');
+                [$from,$scope]=$this->existingScope($period,$s);
                 $people=$this->db->rows('SELECT DISTINCT a.codpessoa'.$from.' AND j.idconta IS NULL ORDER BY a.codpessoa LIMIT %d',[...$scope,self::BACKFILL_SIZE]);
                 $count=0;
                 foreach($people as $person)if($this->enqueuePerson((int)$person['codpessoa'],$s['tenant'],false,true))$count++;
@@ -81,7 +83,8 @@ final class Microsoft365Accounts
 
     private function existingScope(int $period,array $settings):array
     {
-        if(!self::available()||!Settings::ready()||!$settings['ativo'])throw new RuleViolation('Ative a integração Microsoft 365 para incluir alunos já matriculados.');
+        if(!self::available())throw new RuleViolation('Conclua a atualização do banco do ERP para consultar os alunos.');
+        if($settings['tenant']==='')throw new RuleViolation('Salve a configuração do Microsoft 365 para consultar os alunos.');
         $company=Coligadas::current();
         $periods=$this->db->table('periodos_letivos');
         if(!$this->db->row("SELECT codperiodo FROM $periods WHERE codperiodo=%d AND codcoligada=%d AND data_fim >= %s",[$period,$company,Input::today()]))throw new RuleViolation('Selecione um período vigente da coligada.');
@@ -119,13 +122,14 @@ final class Microsoft365Accounts
         Access::requireAdmin();$s=Settings::show();$table=$this->db->table(self::TABLE);$people=$this->db->table('pessoas');
         $page=max(1,min(100000,$page));
         $data=['configuracao'=>$s,'items'=>[],'total'=>0,'page'=>$page,'periodos'=>[],'periodo_atual'=>SchoolSettings::current()];
-        if(!self::available()||!Settings::bound()||$s['tenant']==='')return $data;
+        if(!self::available())return $data;
+        $data['periodos']=$this->db->rows('SELECT codperiodo,codigo,descricao FROM '.$this->db->table('periodos_letivos').
+            ' WHERE codcoligada=%d AND data_fim >= %s ORDER BY data_inicio DESC,codperiodo DESC',[Coligadas::current(),Input::today()]);
+        if(!Settings::bound()||$s['tenant']==='')return $data;
         $data['items']=$this->db->rows("SELECT j.idconta,p.nome,j.upn,j.situacao,j.acao,j.erro FROM $table j JOIN $people p ON p.codpessoa=j.codpessoa
             WHERE j.tenant=%s ORDER BY j.atualizado_em DESC,j.idconta DESC LIMIT 20 OFFSET %d",[$s['tenant'],($page-1)*20]);
         $data['total']=(int)$this->db->row("SELECT COUNT(*) AS n FROM $table WHERE tenant=%s",[$s['tenant']])['n'];
         $data['situacoes']=self::STATUS;
-        if($s['ativo']&&$s['credencial_pronta'])$data['periodos']=$this->db->rows('SELECT codperiodo,codigo,descricao FROM '.$this->db->table('periodos_letivos').
-            ' WHERE codcoligada=%d AND data_fim >= %s ORDER BY data_inicio DESC,codperiodo DESC',[Coligadas::current(),Input::today()]);
         return $data;
     }
 

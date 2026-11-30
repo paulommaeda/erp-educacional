@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.70
+Stable tag: 0.19.71
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,9 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.71 =
+* Microsoft 365 mantém a seção Alunos já matriculados visível e permite consultar o período antes de ativar o envio.
 
 = 0.19.70 =
 * Microsoft 365 inclui em lote alunos já matriculados por período letivo, com prévia e conferência de contas preexistentes.

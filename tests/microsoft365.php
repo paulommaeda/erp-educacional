@@ -135,8 +135,14 @@ for($i=0;$i<50;$i++){
     $db->insert('matriculas',['idaluno'=>$oldStudent,'codperiodo'=>$otherPeriod,'idcurso'=>$fixture['course'],
         'idturma_atual'=>$otherClass,'data_matricula'=>Input::today(),'origem'=>'secretaria']);
 }
-update_option(Settings::OPTION,$settings);$GLOBALS['m365_available']=624;
+$GLOBALS['m365_available']=624;
 $before=count($GLOBALS['m365_calls']);
+check365(count($service->dashboard(1)['periodos'])>=2&&$service->previewExisting($otherPeriod)['disponiveis']===53,'períodos e prévia ficam disponíveis com a integração desativada');
+try{
+    $service->enqueueExisting(['codperiodo'=>$otherPeriod],key365());
+    throw new RuntimeException('Integração desativada permitiu enfileirar');
+}catch(RuleViolation $e){check365(str_contains($e->getMessage(),'Ative a integração'),'enfileiramento continua protegido pela ativação');}
+update_option(Settings::OPTION,$settings);
 check365($service->previewExisting($otherPeriod)===['total'=>53,'na_fila'=>0,'com_email'=>1,'disponiveis'=>53,'limite'=>50],'prévia considera apenas matrículas abertas do período e identifica endereços institucionais');
 $input=['codperiodo'=>$otherPeriod];$key=key365();$batch=$service->enqueueExisting($input,$key);
 check365($batch['enfileirados']===50&&$batch['disponiveis']===3,'primeira solicitação inclui até 50 alunos na fila');
