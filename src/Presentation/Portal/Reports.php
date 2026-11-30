@@ -15,7 +15,8 @@ final class Reports
     public static function assets():void
     {
         wp_enqueue_style('ederp-reports',plugins_url('assets/reports.css',EDERP_FILE),['journey-ui'],EDERP_VERSION);
-        wp_enqueue_script('ederp-reports',plugins_url('assets/reports.js',EDERP_FILE),[],EDERP_VERSION,true);
+        wp_enqueue_script('ederp-report-excel',plugins_url('assets/report-excel.js',EDERP_FILE),[],EDERP_VERSION,true);
+        wp_enqueue_script('ederp-reports',plugins_url('assets/reports.js',EDERP_FILE),['ederp-report-excel'],EDERP_VERSION,true);
     }
 
     public static function render(Store $db):void
@@ -68,6 +69,7 @@ final class Reports
         $period=isset($periods[$current])?$current:(int)array_key_first($periods);
         $classValue='';
         $statuses=[];
+        $fields=StudentRoster::fields(null);
         $preview=null;
         $error='';
         $classes=$service->classes($period);
@@ -77,25 +79,28 @@ final class Reports
                 $period=self::period($periods,$requestedPeriod);
                 $classes=$service->classes($period);
             }
-            if($report==='alunos')$statuses=StudentRoster::statuses($_GET['relatorio_situacao']??[]);
+            if($report==='alunos'){
+                $statuses=StudentRoster::statuses($_GET['relatorio_situacao']??[]);
+                $fields=self::studentFields();
+            }
             $requestedClass=$_GET['relatorio_turma']??'';
             if($requestedClass!==''){
                 $class=self::classId($classes,$requestedClass);
                 $classValue=$class===null?self::ALL_CLASSES:(string)$class;
-                $preview=self::rows($service,$report,$periods[$period],$classes,$class,$statuses);
+                $preview=self::rows($service,$report,$periods[$period],$classes,$class,$statuses,$fields);
             }
         }catch(RuleViolation $e){
             $error=$e->getMessage();
         }
 
-        self::filters(add_query_arg('relatorio',$report,$url),$report,$periods,$classes,$period,$classValue,$statuses,$preview!==null);
+        self::filters(add_query_arg('relatorio',$report,$url),$report,$periods,$classes,$period,$classValue,$statuses,$fields,$preview!==null);
         if($error)echo '<p class="erp-feedback error" role="alert">'.esc_html($error).'</p>';
         if(!$classes)echo '<p>Nenhuma turma neste período letivo.</p>';
         echo '</section>';
         if($preview!==null){
             $logo=self::logo();
             if($report==='alunos'){
-                self::studentPreview($preview,$logo);
+                self::studentPreview($preview,$logo,$fields);
             }else{
                 foreach($preview as $sheet)self::signaturePreview($sheet,$logo);
             }
@@ -103,7 +108,7 @@ final class Reports
         echo '</section>';
     }
 
-    private static function filters(string $url,string $report,array $periods,array $classes,int $period,string $class,array $statuses,bool $ready):void
+    private static function filters(string $url,string $report,array $periods,array $classes,int $period,string $class,array $statuses,array $fields,bool $ready):void
     {
         self::openFilters($url);
         echo '<label>Período Letivo <select name="relatorio_periodo">';
@@ -118,13 +123,17 @@ final class Reports
             echo '<option value="'.esc_attr((string)$id).'"'.selected($class,(string)$id,false).'>'.esc_html($label).'</option>';
         }
         echo '</select></label>';
-        if($report==='alunos')self::statusFilter($statuses);
+        if($report==='alunos'){
+            self::statusFilter($statuses);
+            self::fieldFilter($fields);
+        }
 
         $params=[
             'relatorio_periodo'=>$period,'relatorio_turma'=>$class,
-            'relatorio_pdf'=>$ready?wp_create_nonce(self::nonce($report,$period,$class,$statuses)):null,
+            'relatorio_pdf'=>$ready?wp_create_nonce(self::nonce($report,$period,$class,$statuses,$fields)):null,
         ];
         if($statuses)$params['relatorio_situacao']=$statuses;
+        if($report==='alunos')$params['relatorio_campos']=$fields;
         self::closeFilters($ready?add_query_arg($params,$url):null);
     }
 
@@ -140,7 +149,11 @@ final class Reports
     private static function closeFilters(?string $download):void
     {
         echo '<div class="erp-report-actions"><button type="submit">Ver na tela</button>';
-        if($download!==null)echo '<a class="erp-link-button" data-erp-report-download href="'.esc_url($download).'">Salvar em PDF</a>';
+        if($download!==null){
+            echo '<a class="erp-link-button" data-erp-report-download href="'.esc_url($download).'">Salvar em PDF</a>';
+            echo '<button type="button" class="erp-secondary" data-erp-report-download data-erp-report-excel hidden>Exportar para Excel</button>';
+            echo '<span role="status" data-erp-excel-status></span>';
+        }
         echo '</div></form>';
     }
 
@@ -185,7 +198,7 @@ final class Reports
             $label=esc_html($sheet['month']);
             echo '<article class="erp-signature-sheet erp-roster-sheet" aria-label="Parcelas de '.esc_attr($sheet['month']).'">'.$logo;
             echo '<h3 class="erp-installment-report-month">'.$label.'</h3>';
-            echo '<div class="erp-roster-scroll" role="region" aria-label="Tabela de parcelas" tabindex="0"><table class="erp-roster-table erp-installment-report-table"><thead><tr>';
+            echo '<div class="erp-roster-scroll" role="region" aria-label="Tabela de parcelas" tabindex="0"><table class="erp-roster-table erp-installment-report-table" data-erp-excel-sheet="'.esc_attr($sheet['month']).'"><thead><tr>';
             foreach(InstallmentReport::COLUMNS as $column)echo '<th scope="col">'.esc_html($column).'</th>';
             echo '</tr></thead><tbody>';
             foreach($sheet['rows'] as $row){
@@ -245,7 +258,7 @@ final class Reports
         echo '</section>';
         if($rows===null)return;
         echo '<article class="erp-signature-sheet erp-roster-sheet" aria-label="Parcelas detalhadas">'.self::logo().'<h3>Parcelas detalhadas</h3>'
-            .'<div class="erp-roster-scroll" role="region" aria-label="Tabela de parcelas detalhadas" tabindex="0"><table class="erp-roster-table erp-detailed-installment-table"><thead><tr>';
+            .'<div class="erp-roster-scroll" role="region" aria-label="Tabela de parcelas detalhadas" tabindex="0"><table class="erp-roster-table erp-detailed-installment-table" data-erp-excel-sheet="Parcelas detalhadas"><thead><tr>';
         foreach(InstallmentReport::DETAIL_COLUMNS as $column)echo '<th scope="col">'.esc_html($column).'</th>';
         echo '</tr></thead><tbody>';
         foreach($rows as $row){
@@ -317,7 +330,7 @@ final class Reports
         echo '</section>';
         if($items===null)return;
         echo '<article class="erp-signature-sheet erp-roster-sheet" aria-label="Contratos">'.self::logo().'<h3>Contratos</h3>'
-            .'<div class="erp-roster-scroll" role="region" aria-label="Tabela de contratos" tabindex="0"><table class="erp-roster-table erp-contracts-report-table"><thead><tr>';
+            .'<div class="erp-roster-scroll" role="region" aria-label="Tabela de contratos" tabindex="0"><table class="erp-roster-table erp-contracts-report-table" data-erp-excel-sheet="Contratos"><thead><tr>';
         foreach(ContractFinancialSummary::COLUMNS as $column)echo '<th scope="col">'.esc_html($column).'</th>';
         echo '</tr></thead><tbody>';
         foreach($items as $item){
@@ -446,7 +459,7 @@ final class Reports
         echo '<article class="erp-signature-sheet erp-clearance-sheet" aria-labelledby="erp-clearance-title">'.$logo
             .'<h3 id="erp-clearance-title">'.esc_html(AnnualClearance::TITLE).'</h3><p>'.esc_html($data['statement']).'</p>'
             .'<div class="erp-roster-scroll" role="region" aria-label="Títulos quitados" tabindex="0">'
-            .'<table class="erp-roster-table erp-clearance-table"><thead><tr>';
+            .'<table class="erp-roster-table erp-clearance-table" data-erp-excel-sheet="Quitação anual"><thead><tr>';
         foreach(AnnualClearance::COLUMNS as $column)echo '<th scope="col">'.esc_html($column).'</th>';
         echo '</tr></thead><tbody>';
         foreach($data['rows'] as $row){
@@ -474,6 +487,24 @@ final class Reports
         echo '</fieldset></details>';
     }
 
+    private static function studentFields():array
+    {
+        if(array_key_exists('relatorio_campos',$_GET))return StudentRoster::fields($_GET['relatorio_campos']);
+        return StudentRoster::fields(isset($_GET['relatorio_campos_enviados'])?[]:null);
+    }
+
+    private static function fieldFilter(array $fields):void
+    {
+        echo '<input type="hidden" name="relatorio_campos_enviados" value="1">';
+        echo '<details class="erp-report-status erp-report-fields"><summary>Campos do relatório <span data-erp-report-field-count>'.count($fields).' selecionado(s)</span></summary>';
+        echo '<fieldset aria-label="Campos do relatório"><div class="erp-report-field-actions" hidden><button type="button" class="erp-secondary" data-erp-roster-fields="all">Marcar todos</button>';
+        echo '<button type="button" class="erp-secondary" data-erp-roster-fields="student">Somente dados do aluno</button></div>';
+        foreach(StudentRoster::FIELD_LABELS as $id=>$label){
+            echo '<label class="ederp-check"><input type="checkbox" name="relatorio_campos[]" value="'.$id.'"'.checked(in_array($id,$fields,true),true,false).'><span>'.esc_html($label).'</span></label>';
+        }
+        echo '</fieldset></details>';
+    }
+
     private static function logo():string
     {
         $school=SchoolIdentity::read();
@@ -487,7 +518,7 @@ final class Reports
         echo '<article class="erp-signature-sheet" aria-label="Prévia da lista de assinaturas">'.$logo;
         echo '<dl class="erp-signature-details"><div><dt>Período Letivo</dt><dd>'.esc_html($report['periodo']).'</dd></div>';
         echo '<div><dt>Turma</dt><dd>'.esc_html($report['turma']).'</dd></div><div><dt>Data</dt><dd>____ / ____ / ________</dd></div></dl>';
-        echo '<table class="erp-signature-table" aria-label="Alunos da turma"><colgroup><col><col><col></colgroup>';
+        echo '<table class="erp-signature-table" aria-label="Alunos da turma" data-erp-excel-sheet="'.esc_attr($report['turma']).'"><colgroup><col><col><col></colgroup>';
         echo '<thead><tr><th scope="col">RA</th><th scope="col">Nome</th><th scope="col" aria-label="Assinatura"></th></tr></thead><tbody>';
         foreach($report['alunos'] as $student){
             echo '<tr><td>'.esc_html($student['ra']).'</td><td>'.esc_html($student['nome']).'</td><td><span class="erp-signature-line" aria-hidden="true"></span></td></tr>';
@@ -496,11 +527,11 @@ final class Reports
         echo '</tbody></table></article>';
     }
 
-    private static function studentPreview(array $students,string $logo):void
+    private static function studentPreview(array $students,string $logo,array $fields):void
     {
         echo '<article class="erp-signature-sheet erp-roster-sheet" aria-label="Prévia do relatório Alunos">'.$logo;
-        echo '<div class="erp-roster-scroll" role="region" aria-label="Tabela de alunos" tabindex="0"><table class="erp-roster-table"><thead><tr>';
-        foreach(StudentRoster::COLUMNS as $label)echo '<th scope="col">'.esc_html($label).'</th>';
+        echo '<div class="erp-roster-scroll" role="region" aria-label="Tabela de alunos" tabindex="0"><table class="erp-roster-table erp-selected-roster" style="--erp-roster-width:'.(100*count($fields)).'px" data-erp-excel-sheet="Alunos"><thead><tr>';
+        foreach($fields as $field)echo '<th scope="col">'.esc_html(StudentRoster::COLUMNS[$field]).'</th>';
         echo '</tr></thead>';
         foreach($students as $student){
             echo '<tbody>';
@@ -508,8 +539,9 @@ final class Reports
             foreach($student as $index=>$line){
                 echo '<tr>';
                 foreach($line as $column=>$cell){
-                    if($column>=5||$index===0){
-                        $span=$column<5&&$rows>1?' rowspan="'.$rows.'"':'';
+                    $studentField=$fields[$column]<5;
+                    if(!$studentField||$index===0){
+                        $span=$studentField&&$rows>1?' rowspan="'.$rows.'"':'';
                         echo '<td'.$span.'>'.esc_html($cell).'</td>';
                     }
                 }
@@ -517,7 +549,7 @@ final class Reports
             }
             echo '</tbody>';
         }
-        if(!$students)echo '<tbody><tr><td colspan="14">Nenhum aluno encontrado para os filtros selecionados.</td></tr></tbody>';
+        if(!$students)echo '<tbody><tr><td colspan="'.count($fields).'">Nenhum aluno encontrado para os filtros selecionados.</td></tr></tbody>';
         echo '</table></div></article>';
     }
 
@@ -536,14 +568,15 @@ final class Reports
         return $class;
     }
 
-    private static function rows(EnrollmentReports $service,string $report,array $period,array $classes,?int $class,array $statuses):array
+    private static function rows(EnrollmentReports $service,string $report,array $period,array $classes,?int $class,array $statuses,array $fields):array
     {
-        return $report==='alunos'?$service->students((int)$period['codperiodo'],$class,$statuses):$service->signatures($period,$classes,$class);
+        return $report==='alunos'?$service->students((int)$period['codperiodo'],$class,$statuses,$fields):$service->signatures($period,$classes,$class);
     }
 
-    private static function nonce(string $report,int $period,string $class,array $statuses):string
+    private static function nonce(string $report,int $period,string $class,array $statuses,array $fields):string
     {
-        return 'ederp_relatorio_'.Coligadas::current().'_'.$report.'_'.$period.'_'.$class.'_'.implode(',',$statuses);
+        return 'ederp_relatorio_'.Coligadas::current().'_'.$report.'_'.$period.'_'.$class.'_'.implode(',',$statuses)
+            .($report==='alunos'?'_'.implode(',',$fields):'');
     }
 
     private static function installmentNonce(?int $student,?string $month):string
@@ -664,14 +697,15 @@ final class Reports
         $requestedClass=$_GET['relatorio_turma']??null;
         $classValue=$requestedClass===self::ALL_CLASSES?self::ALL_CLASSES:(string)Input::id($requestedClass);
         $statuses=$report==='alunos'?StudentRoster::statuses($_GET['relatorio_situacao']??[]):[];
-        self::verifyPdf(self::nonce($report,$period,$classValue,$statuses));
+        $fields=$report==='alunos'?self::studentFields():[];
+        self::verifyPdf(self::nonce($report,$period,$classValue,$statuses,$fields));
         $service=new EnrollmentReports($db);
         $periods=$service->periods();
         self::period($periods,$period);
         $classes=$service->classes($period);
         $class=self::classId($classes,$classValue);
-        $rows=self::rows($service,$report,$periods[$period],$classes,$class,$statuses);
-        $pdf=$report==='alunos'?StudentRosterPdf::render($rows,$school):EnrollmentSignaturesPdf::render($rows,$school);
+        $rows=self::rows($service,$report,$periods[$period],$classes,$class,$statuses,$fields);
+        $pdf=$report==='alunos'?StudentRosterPdf::render($rows,$school,$fields):EnrollmentSignaturesPdf::render($rows,$school);
         $kind=$report==='alunos'?'alunos':'lista-assinaturas';
         $classCode=$class===null?self::ALL_CLASSES:$classes[$class]['codigo'];
         return [$pdf,$kind.'-'.sanitize_title($periods[$period]['codigo'].'-'.$classCode).'.pdf'];
