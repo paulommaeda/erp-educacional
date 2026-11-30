@@ -15,6 +15,14 @@ A partir da versão 0.19.38, um administrador pode guardar várias cópias em **
 
 O formato aceito é o ZIP gerado por este recurso. Arquivos `.wpress` anteriores continuam dependendo do restaurador compatível com aquele formato. A primeira data disponível para retorno é a da primeira cópia guardada.
 
+## Importar em outro WordPress
+
+1. Atualize o ERP nos dois WordPress para **0.19.68** ou uma versão posterior. No site de origem, abra **Backup e restauração → Preparar para outra instalação**, selecione o backup no histórico, digite a senha do ZIP e clique em **Gerar código de verificação**. Funciona com ZIPs já existentes, desde que o site de origem ainda consiga verificar sua assinatura. Se o ZIP estiver apenas no seu computador, adicione-o primeiro ao histórico da origem.
+2. No destino, abra **Importar backup do ERP**, selecione o mesmo ZIP e informe a senha e o código obtido na origem. Guarde o código separado do arquivo e aceite códigos obtidos de uma origem conhecida.
+3. Em **Restaurar uma versão**, selecione o backup e informe novamente a senha e o código. Use um banco vazio, preferencialmente com um usuário MySQL que tenha permissão apenas sobre esse banco. A importação e a restauração podem ser feitas com as chaves de autenticação próprias do WordPress de destino.
+
+Para uma cópia de testes, configure o domínio e o banco de destino antes de abrir o site restaurado. Restrinja o acesso e suspenda cron, e-mails reais e conexões externas, sobretudo Educbank e assinatura eletrônica de produção. O backup completo inclui o `wp-config.php` de origem e o banco inclui as opções dos plugins. Trate os dois como material privado. Alguns documentos e configurações criptografados pelo ERP ainda dependem das chaves do ambiente em que foram gravados. Só valide esses itens depois de isolar a cópia dos serviços de produção.
+
 ## Recuperar uma versão
 
 1. No painel da hospedagem, crie **um banco vazio no mesmo servidor MySQL/MariaDB**. Dê ao usuário de destino permissão sobre as tabelas e chaves desse banco. Se ele tiver credenciais próprias, informe-as na tela de restauração.
@@ -31,7 +39,7 @@ O retorno recupera o estado da escola na data escolhida. Para conciliar pagament
 - Por padrão os pacotes ficam em uma pasta privada acima da raiz pública. Para escolher outro local, defina, por exemplo, `define('EDERP_BACKUP_DIR', '/caminho/privado/backups-erp');` no `wp-config.php`. Defina essa constante também para usar o WP-CLI quando o processo não informar a raiz pública. Use um caminho gravável pelo PHP e fora de todos os diretórios publicados pela hospedagem. Proteja essa pasta, inclusive os arquivos temporários e os resultados de recuperação.
 - Para dados InnoDB o ERP abre uma transação com leitura consistente. Se houver tabelas de outro mecanismo, ele solicita bloqueio de leitura para o conjunto durante a cópia. O usuário de origem precisa de acesso de leitura e de visibilidade dos gatilhos das tabelas. Views, gatilhos detectados, arquivos vinculados por links simbólicos e tabelas com dependências externas exigem tratamento pela hospedagem.
 - O completo cobre os arquivos locais sob a raiz do WordPress e o seu `wp-config.php`. Cache, diretórios de atualização, repositórios Git e pacotes em `wp-content/ai1wm-backups` ficam fora da cópia. Armazenamento externo, regras do servidor web, serviços externos, usuários do MySQL e tarefas configuradas fora do WordPress têm ciclo de backup próprio.
-- A assinatura do pacote usa a chave de `wp_salt('auth')` da origem. Para recuperação em outra instalação, prepare o recurso com as chaves originais. Quando a instalação delega as chaves ao ambiente ou ao banco, preserve esses segredos em separado. Sem a senha do ZIP não é possível descriptografar o conteúdo.
+- A assinatura do pacote usa a chave de `wp_salt('auth')` da origem. O código de verificação permite confirmar o mesmo pacote em outra instalação. Quando a instalação delega chaves ao ambiente ou ao banco, preserve esses segredos em separado para recuperar dados que dependam delas. Sem a senha do ZIP não é possível descriptografar o conteúdo.
 
 ## A tela avisa que um diretório está indisponível
 
@@ -53,8 +61,9 @@ Para sites maiores que os limites de upload e de duração de requisições da h
 wp erp backup criar completo
 wp erp backup criar banco
 wp erp backup listar
+wp erp backup codigo ID_DO_BACKUP
 wp erp backup importar /caminho/privado/copia.zip
 wp erp backup restaurar ID_DO_BACKUP --banco=erp_recuperado --usuario=usuario_destino
 ```
 
-O resultado de `criar` e `listar` inclui o identificador da cópia. A restauração pelo terminal faz as mesmas verificações que a tela do administrador.
+O resultado de `criar` e `listar` inclui o identificador da cópia. Em outra instalação, acrescente `--codigo=CODIGO_DA_ORIGEM` em `importar` e `restaurar`. A restauração pelo terminal faz as mesmas verificações que a tela do administrador.

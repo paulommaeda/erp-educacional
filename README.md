@@ -1,4 +1,4 @@
-# ERP Educacional - 0.19.67
+# ERP Educacional - 0.19.68
 
 Em **Matrículas → Checklist de matrículas**, consulte as etapas por período letivo, turma, nome ou RA. Os checks indicam a matrícula, o envio dos documentos aplicáveis, a entrega dos convites de acesso, a confirmação de senha no primeiro acesso e a assinatura do contrato. Convites e confirmações de senha são conferidos para o aluno e os responsáveis acadêmico e financeiro.
 
@@ -10,7 +10,7 @@ Abra **Ajuda** no menu do portal para consultar e buscar as rotinas da secretari
 
 ## Backup e restauração
 
-Em **ERP Educacional → Backup e restauração**, crie um ponto de recuperação completo ou somente do banco. O histórico exibe data, tipo e versões. Veja [como recuperar uma versão anterior](docs/BACKUP.md).
+Em **ERP Educacional → Backup e restauração**, crie um ponto de recuperação completo ou somente do banco. Para importar em outro WordPress, gere no site de origem o código de verificação do mesmo ZIP. Veja [como recuperar uma versão ou preparar uma cópia de testes](docs/BACKUP.md).
 
 ## Requerimentos de bolsa
 

@@ -249,12 +249,21 @@ final class SiteBackup
         return $zip;
     }
 
-    private function verify(string $file,string $password,?string $stage=null):array
+    private function verify(string $file,string $password,?string $stage=null,string $code=''):array
     {
+        $code=strtolower(trim($code));
+        if($code!==''&&!preg_match('/^[a-f0-9]{64}$/D',$code))throw new RuntimeException('O código de verificação do site de origem deve ter 64 caracteres hexadecimais.');
         $zip=$this->open($file,$password);
         try{
+            foreach(['manifesto.json','manifesto.hmac'] as $entry){
+                $stat=$zip->statName($entry);
+                if(!$stat||$stat['encryption_method']!==ZipArchive::EM_AES_256)throw new RuntimeException('O ZIP não contém os arquivos de verificação criptografados do ERP.');
+            }
             $manifest=$zip->getFromName('manifesto.json',67108865);$signature=$zip->getFromName('manifesto.hmac',65);
-            if(!is_string($manifest)||strlen($manifest)>67108864||!is_string($signature)||!hash_equals(self::mac($manifest),$signature))throw new RuntimeException('Senha incorreta, pacote danificado ou chave de origem diferente. Confira o backup e as chaves do wp-config.php.');
+            if(!is_string($manifest)||strlen($manifest)>67108864||!is_string($signature)||!preg_match('/^[a-f0-9]{64}$/D',$signature))throw new RuntimeException('Senha incorreta ou pacote de backup danificado. Confira a senha do ZIP e o arquivo baixado.');
+            $fingerprint=hash('sha256',"ERP-BACKUP-TRANSFER-1\n".$signature."\n".$manifest);
+            if($code!==''&&!hash_equals($fingerprint,$code))throw new RuntimeException('O código de verificação não corresponde a este ZIP. Gere o código para o mesmo backup no site de origem.');
+            if($code===''&&!hash_equals(self::mac($manifest),$signature))throw new RuntimeException('O ZIP abriu com a senha informada, mas a assinatura não corresponde a esta instalação. Gere o código de verificação no site de origem e informe-o junto com a senha.');
             $data=json_decode($manifest,true,512,JSON_THROW_ON_ERROR);$meta=$data['backup']??[];
             if(($meta['formato']??0)!==1||!in_array($meta['tipo']??'',['banco','completo'],true)||count($data['arquivos'])+2!==$zip->numFiles)throw new RuntimeException('Estrutura de backup incompatível.');
             foreach($data['diretorios'] as $directory){
@@ -283,26 +292,34 @@ final class SiteBackup
                     if($total!==$size||!hash_equals($digest,hash_final($hash)))throw new RuntimeException('Conteúdo divergente: '.$entry);
                 }finally{fclose($fp);if(is_resource($out))fclose($out);}
             }
+            $data['codigo_verificacao']=$fingerprint;
             return $data;
         }finally{$zip->close();}
     }
 
-    public function import(string $file,string $password):array
+    public function verificationCode(string $id,string $password):string
+    {
+        $data=$this->verify($this->archive($id),$password);
+        if($data['backup']['id']!==$id)throw new RuntimeException('Identificador divergente no pacote.');
+        return $data['codigo_verificacao'];
+    }
+
+    public function import(string $file,string $password,string $code=''):array
     {
         $work=$this->work('importacao');
         try{
             $copy=$work.'/importado.zip';
             if(!copy($file,$copy))throw new RuntimeException('Não foi possível receber o backup.');
-            $data=$this->verify($copy,$password);return $this->publish($copy,$data['backup']);
+            $data=$this->verify($copy,$password,null,$code);return $this->publish($copy,$data['backup']);
         }finally{self::cleanup($work);}
     }
 
-    public function restore(string $id,string $password,string $name,string $user,string $dbPassword):array
+    public function restore(string $id,string $password,string $name,string $user,string $dbPassword,string $code=''):array
     {
         if(trim($name)===''||strcasecmp($name,DB_NAME)===0)throw new RuntimeException('Informe um banco vazio diferente do banco em uso.');
         $file=$this->archive($id);$stage=$this->work('recuperacao');$ok=false;
         try{
-            $data=$this->verify($file,$password,$stage);
+            $data=$this->verify($file,$password,$stage,$code);
             if($data['backup']['id']!==$id)throw new RuntimeException('Identificador divergente no pacote.');
             $db=SiteDatabase::connect($name,$user!==''?$user:DB_USER,$user!==''?$dbPassword:DB_PASSWORD);
             try{
