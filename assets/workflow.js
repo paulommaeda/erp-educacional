@@ -253,7 +253,7 @@
   function cancelRenewal(editor,m){editor.replaceChildren();const c=card(m.idmatricula_origem?'Cancelar rematrícula':'Cancelar matrícula'),f=h('form',undefined,'ederp-form');f.dataset.modalAuto='1';f.append(h('p','Confirma o cancelamento? O histórico será preservado. Contratos sem parcelas e saldos com vencimento hoje ou futuro serão cancelados. Débitos vencidos e pagamentos são preservados.'));c.append(f);editor.append(c);bind(f,'matriculas/'+m.idmatricula+'/cancelar-rematricula',()=>({versao:m.versao}),()=>sheet(),'Confirmar cancelamento');}
   async function enrollmentHistory(editor,m){editor.replaceChildren();const c=card('Histórico da matrícula · '+m.periodo),f=h('form',undefined,'ederp-form');f.dataset.modalAuto='1';c.append(f);editor.append(c);window.EDERPModal.defer(f);try{const rows=await api('matriculas/'+m.idmatricula+'/historico');f.append(table(rows,[['data_hora','Data e hora'],['autor','Alterado por'],['tipo','Alteração'],['status_anterior','De',statusLabel],['status_novo','Para',statusLabel],['motivo','Descrição'],['solicitante_nome','Solicitante'],['data_solicitacao','Solicitação',date],['colegio_destino','Colégio destino']],r=>r.documento_token?[button('Baixar declaração',async()=>{try{const doc=await api('matriculas/'+m.idmatricula+'/documentos/'+r.documento_token),bytes=Uint8Array.from(atob(doc.data),x=>x.charCodeAt(0)),href=URL.createObjectURL(new Blob([bytes],{type:doc.mime})),a=h('a');a.href=href;a.download=doc.nome;a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);}catch(e){f.append(message(e.message,true));}},true)]:[]));}catch(e){f.append(message(e.message,true));}f.onsubmit=e=>e.preventDefault();}
   function contract(editor,m,d){editor.replaceChildren();const c=card('Contrato financeiro · '+m.periodo,'Valores definidos pelo plano vinculado à turma.'),f=h('form',undefined,'ederp-form');c.append(f);editor.append(c);const fixed={input:new EventTarget(),value:()=>String(m.idturma_atual)};const payment=paymentFields(f,fixed,d.aluno.idaluno);f.dataset.modalAuto='1';bind(f,'matriculas/'+m.idmatricula+'/contrato',()=>payment.data(),()=>sheet(),'Confirmar contrato');}
-  async function enrollment(){if(!studentId){await enrollmentList();if(params.get('novo'))await batchEnrollment();return;}
+  async function enrollment(){if(!studentId){if(params.get('aba')==='checklist'){await enrollmentChecklist();return;}await enrollmentList();if(params.get('novo'))await batchEnrollment();return;}
     const d=await api('secretaria/alunos/'+studentId);root.replaceChildren(backLink('Voltar à ficha do aluno','alunos',{aluno:studentId,aba:'matriculas'}),h('h1','Matrícula · '+d.pessoa.nome),h('p','RA '+d.aluno.ra));window.EDERPBack?.place(root.firstChild);
     const requested=params.get('vinculo'),pending=d.periodos_pendentes.find(v=>String(v.idvinculoperiodo)===requested);
     if(requested&&!pending){root.append(message('Esse vínculo já foi concluído ou não está disponível.'),link('Ver matrículas','alunos',{aluno:studentId,aba:'matriculas'}));return;}
@@ -494,7 +494,71 @@
     function form(row=null){editor.replaceChildren();const f=h('form',undefined,'ederp-form'),id=input('idestado_civil','Código (ID)','number',row?.idestado_civil||''),name=input('nome','Nome do estado civil','text',row?.nome||'');id.input.readOnly=!!row;f.append(id.node,name.node);f.dataset.modalTitle=row?'Editar estado civil':'Cadastrar estado civil';f.dataset.modalAuto='1';f.dataset.modalTransient='1';editor.append(f);bind(f,'estados-civis',()=>({idestado_civil:id.input.value,nome:name.input.value,...(row?{versao:row.versao}:{})}),async()=>{editor.replaceChildren();await load();},'Salvar estado civil');}
     async function load(){try{const rows=await api('estados-civis');list.replaceChildren(table(rows,[['idestado_civil','Código'],['nome','Estado civil']],row=>[button('Editar',()=>form(row),true),removeButton('estados_civis',row,load)]));}catch(e){list.replaceChildren(message(e.message,true));}}section.prepend(button('Cadastrar estado civil',()=>form()));await load();
   }
-  async function enrollmentList(){const [config,filters]=await Promise.all([api('configuracoes'),api('matriculas/filtros')]);root.replaceChildren();const top=h('div',undefined,'ederp-tools');top.append(button('Matricular aluno',()=>batchEnrollment()));root.append(top,h('h1','Matrículas'));
+  async function enrollmentChecklist(){
+    root.replaceChildren(backLink('Voltar a matrículas','matriculas'),h('h1','Checklist de matrículas'),message('Carregando filtros...'));
+    const [config,filters]=await Promise.all([api('configuracoes'),api('matriculas/filtros')]);
+    root.lastChild.remove();
+    const form=h('form',undefined,'erp-filter-grid'),period=select('codperiodo','Período letivo',
+      [['','Selecione o período'],...config.periodos.map(p=>[p.codperiodo,p.codigo+' — '+p.descricao])]);
+    const classroom=select('idturma','Turma',[['','Todas as turmas']]),search=input('search','Nome ou RA','search','',false);
+    search.input.maxLength=191;classroom.input.required=false;
+    const requested=String(EDERP.period||'');
+    period.input.value=config.periodos.some(p=>String(p.codperiodo)===requested)?requested:String(config.codperiodo||'');
+    if(period.input.selectedIndex<0)period.input.value='';
+    const apply=h('button','Aplicar filtros');apply.type='submit';form.append(period.node,classroom.node,search.node,apply);
+    const result=h('div',undefined,'erp-enrollment-checklist'),info=h('span');
+    const previous=button('Anterior',()=>load(page-1),true),next=button('Próxima',()=>load(page+1),true);
+    const pager=h('div',undefined,'ederp-tools erp-pagination');pager.append(previous,info,next);
+    root.append(form,h('p','O envio de usuário e a troca de senha são conferidos para o aluno e os responsáveis acadêmico e financeiro.'),result,pager);
+    const roleLabels={aluno:'Aluno',academico:'Responsável acadêmico',financeiro:'Responsável financeiro'};
+    function check(done,detail=''){
+      const icon=h('span',done?'✓':'—','erp-checklist-mark'+(done?' is-done':''));
+      const state=done?'Concluído':'Pendente';
+      icon.setAttribute('role','img');icon.setAttribute('aria-label',detail?state+'. '+detail:state);
+      icon.title=detail||state;
+      return icon;
+    }
+    const byRole=records=>Object.entries(roleLabels).map(([key,label])=>label+': '+(records[key]?'concluído':'pendente')).join(' · ');
+    const columns=[
+      ['ra','RA'],['aluno','Aluno'],['turma','Turma'],
+      ['matriculado','Matriculado',(done,row)=>check(done,statusLabel(row.situacao))],
+      ['documentos','Envio de documentos',done=>check(done)],
+      ['envio_usuario','Envio de usuário',(done,row)=>check(done,byRole(row.envio_por_papel))],
+      ['senha_alterada','Senha alterada',(done,row)=>check(done,byRole(row.senha_por_papel))],
+      ['contrato_assinado','Contrato assinado',done=>check(done)],
+    ];
+    let page=1,serial=0,applied;
+    function classes(){
+      const selected=classroom.input.value;
+      classroom.input.replaceChildren(new Option('Todas as turmas',''),...filters.turmas
+        .filter(t=>String(t.codperiodo)===period.input.value).map(t=>new Option(t.nome,t.idturma)));
+      if([...classroom.input.options].some(o=>o.value===selected))classroom.input.value=selected;
+    }
+    async function load(target=1){
+      const turn=++serial;
+      previous.disabled=next.disabled=true;pager.hidden=true;
+      if(!applied.codperiodo){result.replaceChildren(message('Selecione um período letivo.'));return;}
+      result.replaceChildren(message('Carregando checklist...'));
+      try{
+        const data=await api('matriculas/checklist?'+new URLSearchParams({...applied,page:target}));
+        if(turn!==serial)return;
+        page=data.page;
+        if(!data.items.length){
+          result.replaceChildren(message('Nenhum aluno encontrado para estes filtros.'));
+          return;
+        }
+        const grid=table(data.items,columns);grid.querySelector('table').setAttribute('aria-label','Checklist de matrículas');
+        result.replaceChildren(grid);
+        info.textContent=data.total+' aluno(s) · Página '+page;
+        previous.disabled=page<=1;next.disabled=page*data.per_page>=data.total;pager.hidden=previous.disabled&&next.disabled;
+      }catch(e){if(turn===serial)result.replaceChildren(message(e.message,true));}
+    }
+    function refresh(){applied=dataOf(form);return load();}
+    period.input.addEventListener('change',()=>{classes();refresh();});
+    form.addEventListener('submit',e=>{e.preventDefault();refresh();});
+    classes();await refresh();
+  }
+  async function enrollmentList(){const [config,filters]=await Promise.all([api('configuracoes'),api('matriculas/filtros')]);root.replaceChildren();const top=h('div',undefined,'ederp-tools');top.append(button('Matricular aluno',()=>batchEnrollment()),link('Checklist de matrículas','matriculas',{aba:'checklist'}));root.append(top,h('h1','Matrículas'));
     const f=h('form',undefined,'erp-filter-grid'),result=h('div',undefined,'erp-enrollment-directory'),nav=h('div',undefined,'ederp-tools');root.append(f,result,nav);let page=1,serial=0;
     const period=select('codperiodo','Período letivo',[['todos','Todos os períodos'],...config.periodos.map(p=>[String(p.codperiodo),p.codigo+' — '+p.descricao])],String(EDERP.period||config.codperiodo||'todos'));
     const course=select('idcurso','Curso',[['','Todos os cursos'],...filters.cursos.map(c=>[c.idcurso,c.nome])]),shift=select('idturno','Turno',[['','Todos os turnos'],...filters.turnos.map(t=>[t.idturno,t.nome])]),classroom=select('idturma','Turma',[['','Todas as turmas']]);

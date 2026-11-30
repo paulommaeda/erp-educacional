@@ -235,6 +235,8 @@ final class Controller
         $this->route('/exclusao-definitiva/previa','POST',fn()=>Access::isAdmin(),fn($r)=>$purge->preview($this->payload($r)));
         $this->route('/exclusao-definitiva/excluir','POST',fn()=>Access::isAdmin(),fn($r)=>$purge->remove($this->payload($r),$this->key($r)));
         $this->route('/matriculas','GET',$cap('erp_gerenciar_academico'),fn($r)=>(new EnrollmentDirectory($this->db))->search($r->get_params()));
+        $this->route('/matriculas/checklist','GET',fn()=>MenuPolicy::can('matriculas'),
+            fn($r)=>(new \EducacionalERP\Application\EnrollmentChecklist($this->db))->listing($r->get_params()));
         $this->route('/matriculas/lote','POST',$cap('erp_gerenciar_academico'),fn($r)=>$this->workflow->batch($this->payload($r),$this->key($r)));
         $this->route('/matriculas/filtros','GET',$cap('erp_gerenciar_academico'),fn()=>[
             'turmas'=>$this->db->rows('SELECT idturma,codperiodo,idcurso,idturno,nome FROM '.$this->db->table('turmas').' WHERE codcoligada=%d ORDER BY nome',[\EducacionalERP\Application\Coligadas::current()]),

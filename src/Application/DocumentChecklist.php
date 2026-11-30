@@ -41,6 +41,11 @@ final class DocumentChecklist
              WHERE v.idaluno=%d AND v.codcoligada=%d AND v.inicio_vigencia<=UTC_TIMESTAMP() AND v.fim_vigencia IS NULL AND p.ativo=1",
             [$student,$company]
         );
+        return self::conditionsFor($rows,$studentType);
+    }
+
+    public static function conditionsFor(array $rows,string $studentType):array
+    {
         $conditions=['todos'=>true,'pai'=>false,'mae'=>false,'financeiro_outro'=>false,'aee'=>$studentType==='AEE'];
         foreach($rows as $row){
             if(in_array($row['parentesco'],['pai','mae'],true)){

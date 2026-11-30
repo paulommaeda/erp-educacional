@@ -51,6 +51,7 @@ final class MenuPolicy
         if(str_starts_with($path,'/retiradas-alunos'))return self::can('alunos');
         if(str_starts_with($path,'/api-pessoas'))return Access::isAdmin()||self::can('requerimentos');
         if(str_starts_with($path,'/documentos-alunos'))return self::can('documentos');
+        if($path==='/matriculas/checklist')return $method==='GET'&&self::can('matriculas');
         if(str_starts_with($path,'/gestao-financeira'))return Access::canViewFinancialDashboard();
         if(str_starts_with($path,'/usuarios'))return self::can('usuarios');
         if(str_starts_with($path,'/exclusoes')||($path==='/configuracoes'&&$method!=='GET'))return false;
