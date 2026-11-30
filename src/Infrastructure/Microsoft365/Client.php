@@ -62,12 +62,12 @@ final class Client
         return $this->request('GET','/users/'.rawurlencode($identifier).'?%24select='.self::USER_FIELDS,'consultar a conta',null,true);
     }
 
-    public function create(string $name,string $upn,string $marker):array
+    public function create(string $name,string $upn,string $marker,string $password):array
     {
         return $this->request('POST','/users','criar a conta',[
             'accountEnabled'=>true,'displayName'=>$name,'mailNickname'=>strstr($upn,'@',true),'userPrincipalName'=>$upn,
             'employeeId'=>$marker,'usageLocation'=>'BR','passwordProfile'=>[
-                'forceChangePasswordNextSignIn'=>true,'password'=>'Aa9!'.bin2hex(random_bytes(22))]]);
+                'forceChangePasswordNextSignIn'=>true,'password'=>$password]]);
     }
 
     public function assign(string $id,string $sku):void

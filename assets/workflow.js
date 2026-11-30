@@ -487,16 +487,17 @@
     let page=1,s,total=0,periodSignature='';
     function config(){
       const active=checkbox('ativo','Criar na matrícula e excluir na transferência externa',s.ativo);
+      const notify=checkbox('avisar_responsaveis','Avisar responsáveis quando a caixa estiver pronta',s.avisar_responsaveis);
       const state=h('p',s.ativo?'Automação ativa':'Automação desativada');state.setAttribute('role','status');
       active.input.addEventListener('change',()=>{state.textContent=active.input.checked!==s.ativo?'Alteração da automação ainda não salva.':s.ativo?'Automação ativa':'Automação desativada';});
       const automation=h('div');automation.append(active.node,state);
       form.replaceChildren(input('tenant','ID do diretório (tenant)','text',s.tenant).node,
         input('client','ID do aplicativo (cliente)','text',s.client).node,
         input('dominio','Domínio dos alunos','text',s.dominio).node,
-        input('sku','Código da licença','text',s.sku).node,automation);
+        input('sku','Código da licença','text',s.sku).node,automation,notify.node);
       const save=h('button','Salvar configuração');save.type='submit';form.append(save);
       form.onsubmit=e=>{e.preventDefault();action(save,async()=>{
-        s=await api('microsoft365/configuracao',{...dataOf(form),ativo:active.input.checked,versao:s.versao},key());
+        s=await api('microsoft365/configuracao',{...dataOf(form),ativo:active.input.checked,avisar_responsaveis:notify.input.checked,versao:s.versao},key());
         saveNotice.textContent='Configuração salva.';config();
         try{await load();}catch(e){notice.textContent=e.message;}
       },saveNotice);};
@@ -563,14 +564,18 @@
       total=data.total;
       if(!s||Number(data.configuracao.versao)>Number(s.versao)){s=data.configuracao;config();}
       existingStudents(data.periodos||[],data.periodo_atual,s);
-      const retry=row=>{const b=button('Reprocessar',()=>action(b,async()=>{
-        await api('microsoft365/'+row.idconta+'/reprocessar',{confirmado:true},key());await load();
-      }),true);return row.situacao==='conferir'?[b]:[];};
+      const actions=row=>{
+        if(row.url_acesso){const a=h('a','Acesso inicial','erp-link-button');a.href=row.url_acesso;return [a];}
+        if(row.situacao!=='conferir')return [];
+        const b=button('Reprocessar',()=>action(b,async()=>{
+          await api('microsoft365/'+row.idconta+'/reprocessar',{confirmado:true},key());await load();
+        }),true);return [b];
+      };
       const cols=[['nome','Aluno'],['upn','Conta Microsoft'],['acao','Ação',v=>v==='excluir'?'Excluir':'Criar'],
-        ['situacao','Situação',v=>data.situacoes?.[v]||v],['erro','Detalhe']];
+        ['situacao','Situação',v=>data.situacoes?.[v]||v],['aviso_status','Aviso aos responsáveis',v=>({pendente:s.avisar_responsaveis?'Pendente':'Desativado',enviado:'Enviado',falha:'Falha',sem_contato:'Sem e-mail de responsável',expirado:'Prazo encerrado'}[v]||'—')],['erro','Detalhe']];
       previous.disabled=page<=1;next.disabled=page*20>=total;
       const pager=h('div',undefined,'ederp-tools erp-pagination');pager.append(previous,h('span','Página '+page),next);
-      out.replaceChildren(h('h3','Fila do Microsoft 365'),table(data.items,cols,retry),pager);
+      out.replaceChildren(h('h3','Fila do Microsoft 365'),table(data.items,cols,actions),pager);
     }
     await load();
   }

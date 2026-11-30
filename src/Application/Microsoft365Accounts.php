@@ -4,7 +4,7 @@ namespace EducacionalERP\Application;
 
 use EducacionalERP\Domain\{EnrollmentStatus,Input,RuleViolation,Store};
 use EducacionalERP\Infrastructure\Database\Installer;
-use EducacionalERP\Infrastructure\Microsoft365\{Client,Settings};
+use EducacionalERP\Infrastructure\Microsoft365\{Client,InitialPassword,Settings};
 use EducacionalERP\Infrastructure\WordPress\Access;
 
 final class Microsoft365Accounts
@@ -128,9 +128,12 @@ final class Microsoft365Accounts
         $data['periodos']=$this->db->rows('SELECT codperiodo,codigo,descricao FROM '.$this->db->table('periodos_letivos').
             ' WHERE codcoligada=%d AND data_fim >= %s ORDER BY data_inicio DESC,codperiodo DESC',[Coligadas::current(),Input::today()]);
         if(!Settings::bound()||$s['tenant']==='')return $data;
-        $data['items']=$this->db->rows("SELECT j.idconta,p.nome,j.upn,j.situacao,j.acao,j.erro FROM $table j JOIN $people p ON p.codpessoa=j.codpessoa
+        $data['items']=$this->db->rows("SELECT j.idconta,p.nome,j.upn,j.situacao,j.acao,j.erro,j.aviso_status
+            FROM $table j JOIN $people p ON p.codpessoa=j.codpessoa
             WHERE j.tenant=%s ORDER BY j.atualizado_em DESC,j.idconta DESC LIMIT 20 OFFSET %d",[$s['tenant'],($page-1)*20]);
         $data['total']=(int)$this->db->row("SELECT COUNT(*) AS n FROM $table WHERE tenant=%s",[$s['tenant']])['n'];
+        foreach($data['items'] as &$item)if($item['situacao']==='ativa')$item['url_acesso']=Microsoft365Welcome::url((int)$item['idconta']);
+        unset($item);
         $data['situacoes']=self::STATUS;
         return $data;
     }
@@ -173,6 +176,7 @@ final class Microsoft365Accounts
                 }
                 $count++;
             }
+            if(microtime(true)<$deadline)(new Microsoft365Welcome($this->db))->process($s);
             return ['processados'=>$count];
         });
     }
@@ -210,8 +214,11 @@ final class Microsoft365Accounts
             if($row['tentativa_criacao_em']&&$row['tentativa_criacao_em']>gmdate('Y-m-d H:i:s',time()-600))throw new RuleViolation('Aguardando confirmação da tentativa anterior de criação.',503);
             if(!$license['disponiveis'])throw new RuleViolation('Sem licenças de estudante disponíveis.');
             if(!$this->current($row)||!$this->activeEnrollment($person))return;
-            $this->db->update(self::TABLE,(int)$row['idconta'],['tentativa_criacao_em'=>gmdate('Y-m-d H:i:s')]);
-            $created=$client->create($p['nome'],$row['upn'],$row['marca']);
+            $password=$row['senha_inicial']?InitialPassword::decrypt($row['senha_inicial'],$row):InitialPassword::generate();
+            $row['senha_inicial']??=InitialPassword::encrypt($password,$row);
+            $this->db->update(self::TABLE,(int)$row['idconta'],['tentativa_criacao_em'=>gmdate('Y-m-d H:i:s'),
+                'senha_inicial'=>$row['senha_inicial'],'acesso_expira_em'=>null,'aviso_status'=>null,'aviso_tentativas'=>0,'aviso_apos'=>null,'aviso_entregas'=>null]);
+            $created=$client->create($p['nome'],$row['upn'],$row['marca'],$password);
             $row['idremoto']=Settings::uuid($created['id']??null);
             $this->db->update(self::TABLE,(int)$row['idconta'],['idremoto'=>$row['idremoto']]);
             $remote=$client->user($row['idremoto']);
@@ -233,6 +240,8 @@ final class Microsoft365Accounts
             $tries=(int)$row['tentativas']+1;
             $this->finish($row,$tries<30?'caixa_pendente':'conferir',$tries<30?null:'A Microsoft ainda não confirmou a caixa de e-mail.', $tries<30?300:null,$tries);return;
         }
+        if(!empty($row['senha_inicial'])&&!$row['acesso_expira_em'])$this->db->update(self::TABLE,(int)$row['idconta'],[
+            'acesso_expira_em'=>gmdate('Y-m-d H:i:s',time()+7*86400),'aviso_status'=>'pendente','aviso_apos'=>gmdate('Y-m-d H:i:s')]);
         $this->finish($row,'ativa');
     }
 
@@ -277,7 +286,7 @@ final class Microsoft365Accounts
             $client->delete($row['idremoto']);
         }
         elseif($row['tentativa_criacao_em']&&$row['tentativa_criacao_em']>gmdate('Y-m-d H:i:s',time()-600))throw new RuleViolation('Aguardando confirmação da tentativa recente de criação antes de concluir a exclusão.',503);
-        if($row['idremoto'])$this->db->update(self::TABLE,(int)$row['idconta'],['excluido_em'=>$remote?gmdate('Y-m-d H:i:s'):($row['excluido_em']?:gmdate('Y-m-d H:i:s')),'tentativa_criacao_em'=>null]);
+        if($row['idremoto'])$this->db->update(self::TABLE,(int)$row['idconta'],['excluido_em'=>$remote?gmdate('Y-m-d H:i:s'):($row['excluido_em']?:gmdate('Y-m-d H:i:s')),'tentativa_criacao_em'=>null,'senha_inicial'=>null,'acesso_expira_em'=>null,'aviso_status'=>null]);
         $this->finish($row,$row['idremoto']?'excluida':'dispensada');
     }
 

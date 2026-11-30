@@ -4,7 +4,7 @@ require __DIR__.'/sqlite-bootstrap.php';
 require dirname(__DIR__).'/autoload.php';
 require __DIR__.'/fixtures/scholarships.php';
 
-use EducacionalERP\Application\{AcademicService,EnrollmentLifecycle,Microsoft365Accounts,Operations};
+use EducacionalERP\Application\{AcademicService,EnrollmentLifecycle,Microsoft365Accounts,Microsoft365Welcome,Operations};
 use EducacionalERP\Domain\{Input,RuleViolation};
 use EducacionalERP\Infrastructure\Database\{Database,Installer};
 use EducacionalERP\Infrastructure\Microsoft365\Settings;
@@ -19,8 +19,21 @@ define('EDERP_M365_CLIENT_SECRET','fixture-secret');
 $GLOBALS['m365_home']=EDERP_M365_SITE_URL;
 $GLOBALS['m365_users']=$GLOBALS['m365_deleted']=$GLOBALS['m365_calls']=[];
 $GLOBALS['m365_available']=624;
+$GLOBALS['m365_mail']=[];
 
-function home_url():string{return $GLOBALS['m365_home'];}
+function home_url(string $path=''):string{return $GLOBALS['m365_home'].$path;}
+function wp_salt(string $scheme):string{return 'fixture-m365-secret-salt';}
+function add_query_arg(string $key,mixed $value,string $url):string{return $url.(str_contains($url,'?')?'&':'?').http_build_query([$key=>$value]);}
+function esc_html(string $text):string{return htmlspecialchars($text,ENT_QUOTES);}
+function esc_url(string $url):string{return esc_html($url);}
+function wp_unslash(string $text):string{return $text;}
+function wp_verify_nonce(string $nonce,string $action):bool{return $nonce===$action;}
+function wp_nonce_field(string $action,string $name,bool $referrer):void{echo '<input name="'.esc_html($name).'" value="'.esc_html($action).'">';}
+function render365():string{global $db;ob_start();\EducacionalERP\Presentation\Portal\Microsoft365Access::render($db);return ob_get_clean();}
+function wp_mail(string $to,string $subject,string $body):bool{
+    $GLOBALS['m365_mail'][]=[$to,$subject,$body];
+    return $to!==($GLOBALS['m365_mail_fail']??'');
+}
 function wp_remote_retrieve_response_code($r){return $r['code'];}
 function wp_remote_retrieve_body($r){return $r['body'];}
 function response365(int $code,mixed $body=null):array{return ['code'=>$code,'body'=>wp_json_encode($body)];}
@@ -41,6 +54,7 @@ function wp_remote_request($url,$args){
         $body=json_decode($args['body'],true);$id=sprintf('00000000-0000-0000-0000-%012d',count($pairs)+count($recycle)+1);
         if(strlen($body['employeeId'])!==16||$body['usageLocation']!=='BR'||!$body['passwordProfile']['forceChangePasswordNextSignIn'])throw new RuntimeException('Criação inválida');
         $pairs[$id]=array_diff_key($body,['passwordProfile'=>true])+['id'=>$id,'userType'=>'Member','assignedLicenses'=>[],'assignedPlans'=>[],'mail'=>null];
+        $GLOBALS['m365_passwords'][$id]=$body['passwordProfile']['password'];
         if(!empty($GLOBALS['m365_timeout'])){unset($GLOBALS['m365_timeout']);return new WP_Error('timeout','Resposta perdida');}
         return response365(201,['id'=>$id]);
     }
@@ -91,6 +105,10 @@ unset($GLOBALS['test_drop_option_write'][Settings::OPTION],$GLOBALS['test_cached
 check365($service->test()['disponiveis']===624,'consulta de licenças');
 $calls=count($GLOBALS['m365_calls']);
 $enrollment=createScholarshipContract($db,$fixture,'000010');$student=(int)$enrollment['idaluno'];$person=(int)$enrollment['codpessoa'];$mid=(int)$enrollment['idmatricula'];
+$guardian=wp_insert_user(['user_login'=>'responsavel','role'=>'subscriber']);
+$db->insert('pessoa_usuarios',['codpessoa'=>$fixture['responsible'],'wp_user_id'=>$guardian]);
+$academicGuardian=$db->insert('pessoas',['nome'=>'SEGUNDO RESPONSÁVEL','email'=>'segundo@example.test']);
+$db->insert('aluno_responsaveis',['idaluno'=>$student,'codpessoa_responsavel'=>$academicGuardian,'parentesco'=>'pai','responsavel_academico'=>1,'inicio_vigencia'=>'2000-01-01 00:00:00']);
 check365(job365($person)['situacao']==='pendente'&&count($GLOBALS['m365_calls'])===$calls,'matrícula confirma e enfileira sem rede');
 $GLOBALS['m365_home']='https://cloned.example.test';
 check365($service->process()['processados']===0&&count($GLOBALS['m365_calls'])===$calls,'cópia em outro domínio fica isolada');
@@ -101,6 +119,30 @@ tick365();check365(job365($person)['situacao']==='caixa_pendente','reprocessa a 
 tick365();$ready=job365($person);$remoteId=$ready['idremoto'];
 check365($ready['situacao']==='ativa'&&count($GLOBALS['m365_users'])===1,'caixa confirmada, sem conta duplicada');
 check365($db->get('pessoas',$person)['email']===null,'e-mail de contato do ERP é preservado');
+check365($GLOBALS['m365_mail']===[]&&$ready['aviso_status']==='pendente','avisos aguardam ativação explícita');
+$password=$GLOBALS['m365_passwords'][$remoteId];$account=(int)$ready['idconta'];
+check365($ready['senha_inicial']&&$ready['senha_inicial']!==$password&&!str_contains(wp_json_encode($service->dashboard(1)),$password),'senha fica cifrada e fora da API administrativa');
+$m365Config=Settings::read();$m365Config['avisar_responsaveis']=true;Settings::save($db,$m365Config);
+$GLOBALS['m365_mail_fail']='segundo@example.test';tick365();
+check365(count($GLOBALS['m365_mail'])===2&&job365($person)['aviso_status']==='pendente','avisa responsáveis acadêmico e financeiro e mantém a falha em espera');
+foreach($GLOBALS['m365_mail'] as $mail)check365(str_contains($mail[2],$ready['upn'])&&str_contains($mail[2],'m365_acesso='.$account)&&!str_contains($mail[2],$password),'aviso tem usuário e link autenticado com senha ausente');
+unset($GLOBALS['m365_mail_fail']);$db->update('microsoft365_contas',$account,['aviso_apos'=>'2000-01-01 00:00:00']);tick365();tick365();
+check365(count($GLOBALS['m365_mail'])===3&&$GLOBALS['m365_mail'][2][0]==='segundo@example.test'&&job365($person)['aviso_status']==='enviado','retentativa só reenvia ao responsável com falha');
+$welcome=new Microsoft365Welcome($db);
+wp_set_current_user(wp_insert_user(['user_login'=>'sem-vinculo','role'=>'subscriber']));
+try{$welcome->view($account,true);throw new RuntimeException('Pessoa sem vínculo pôde revelar a senha');}
+catch(RuleViolation){check365(true,'apenas responsável vinculado ou administrador pode revelar');}
+wp_set_current_user($guardian);
+check365(!isset($welcome->view($account)['senha'])&&$welcome->view($account)['disponivel'],'consulta autenticada não consome nem revela a senha');
+$_GET['m365_acesso']=(string)$account;
+check365(str_contains(render365(),'Exibir senha temporária')&&$welcome->view($account)['disponivel'],'abrir o link não consome a senha');
+$_SERVER['REQUEST_METHOD']='POST';$_POST=['m365_revelar'=>'1','_wpnonce'=>'invalido'];
+check365(str_contains(render365(),'sessão do formulário expirou')&&$welcome->view($account)['disponivel'],'nonce inválido impede o consumo da senha');
+$_POST['_wpnonce']='ederp_m365_reveal_'.$account;
+check365(str_contains(render365(),$password)&&!$welcome->view($account)['disponivel']&&job365($person)['senha_inicial']===null,'senha real do primeiro acesso é exibida uma única vez');
+unset($_GET['m365_acesso'],$_SERVER['REQUEST_METHOD']);$_POST=[];
+wp_set_current_user(1);
+Settings::save($db,array_replace(Settings::read(),['avisar_responsaveis'=>false]));
 
 $otherPeriod=$db->insert('periodos_letivos',['codigo'=>'M365-2','descricao'=>'Segundo período','data_inicio'=>Input::today(),'data_fim'=>'2099-12-31']);
 $otherPlan=$db->insert('planos_pagamento',['codperiodo'=>$otherPeriod,'codigo'=>'M365-2','nome'=>'Plano dois','valor_anuidade'=>'6000.00']);

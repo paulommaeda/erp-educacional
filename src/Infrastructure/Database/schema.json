@@ -5067,6 +5067,12 @@
       "tentativas": "int unsigned NOT NULL DEFAULT 0",
       "tentar_apos": "datetime DEFAULT NULL",
       "tentativa_criacao_em": "datetime DEFAULT NULL",
+      "senha_inicial": "varchar(255) DEFAULT NULL",
+      "acesso_expira_em": "datetime DEFAULT NULL",
+      "aviso_status": "varchar(16) DEFAULT NULL",
+      "aviso_tentativas": "int unsigned NOT NULL DEFAULT 0",
+      "aviso_apos": "datetime DEFAULT NULL",
+      "aviso_entregas": "longtext DEFAULT NULL",
       "excluido_em": "datetime DEFAULT NULL",
       "geracao": "bigint(20) unsigned NOT NULL DEFAULT 1",
       "erro": "varchar(500) DEFAULT NULL",
@@ -5075,7 +5081,7 @@
       "versao": "bigint(20) unsigned NOT NULL DEFAULT 1"
     },
     "unique": [["tenant", "codpessoa"], ["tenant", "upn"], ["tenant", "idremoto"], ["marca"]],
-    "indexes": [["tenant", "situacao", "tentar_apos", "idconta"]],
+    "indexes": [["tenant", "situacao", "tentar_apos", "idconta"], ["tenant", "aviso_status", "aviso_apos", "idconta"]],
     "fks": []
   },
   "requerimento_bolsa_emails": {
