@@ -10,6 +10,7 @@ use EducacionalERP\Infrastructure\WordPress\Access;
 final class Microsoft365Accounts
 {
     private const TABLE='microsoft365_contas';
+    public const BACKFILL_SIZE=50;
     private const STATUS=['pendente'=>'Pendente','caixa_pendente'=>'Aguardando caixa de e-mail','ativa'=>'Criada',
         'excluida'=>'Excluída','conferir'=>'Conferir','dispensada'=>'Sem conta criada'];
 
@@ -34,18 +35,64 @@ final class Microsoft365Accounts
         $s=Settings::read();
         if(!self::available()||!Settings::bound()||$s['tenant']===''||(!$transfer&&!$s['ativo']))return;
         $studentRow=$this->db->get('alunos',$student);
-        $person=(int)$studentRow['codpessoa'];
+        $this->enqueuePerson((int)$studentRow['codpessoa'],$s['tenant'],$transfer);
+    }
+
+    private function enqueuePerson(int $person,string $tenant,bool $transfer=false,bool $existing=false):bool
+    {
         // Enrollment changes and this intent commit together. A shared person serializes two coligadas.
         $this->db->get('pessoas',$person,true);
         $table=$this->db->table(self::TABLE);
-        $row=$this->db->row("SELECT * FROM $table WHERE tenant=%s AND codpessoa=%d FOR UPDATE",[$s['tenant'],$person]);
+        $row=$this->db->row("SELECT * FROM $table WHERE tenant=%s AND codpessoa=%d FOR UPDATE",[$tenant,$person]);
         if(!$row){
-            if(!$transfer)$this->db->insert(self::TABLE,['tenant'=>$s['tenant'],'codpessoa'=>$person,'marca'=>'ER'.bin2hex(random_bytes(7))]);
-            return;
+            if($transfer)return false;
+            $this->db->insert(self::TABLE,['tenant'=>$tenant,'codpessoa'=>$person,'marca'=>'ER'.bin2hex(random_bytes(7)),'acao'=>$existing?'incluir':'criar']);
+            return true;
         }
-        if(!$transfer&&$row['acao']==='criar'&&$row['situacao']==='ativa')return;
+        if($existing||(!$transfer&&($row['acao']==='incluir'||($row['acao']==='criar'&&$row['situacao']==='ativa'))))return false;
         $this->db->update(self::TABLE,(int)$row['idconta'],['acao'=>$transfer?'excluir':'criar','situacao'=>'pendente',
             'tentativas'=>0,'tentar_apos'=>null,'erro'=>null,'geracao'=>(int)$row['geracao']+1]);
+        return true;
+    }
+
+    public function previewExisting(int $period):array
+    {
+        Access::requireAdmin();
+        [$from,$scope,$institutional,$email]=$this->existingScope($period,Settings::read());
+        $row=$this->db->row("SELECT COUNT(DISTINCT a.codpessoa) AS total,
+            COUNT(DISTINCT CASE WHEN j.idconta IS NOT NULL THEN a.codpessoa END) AS na_fila,
+            COUNT(DISTINCT CASE WHEN j.idconta IS NULL AND ($institutional) THEN a.codpessoa END) AS com_email".$from,[...$email,...$scope]);
+        $counts=array_map('intval',$row);
+        return $counts+['disponiveis'=>$counts['total']-$counts['na_fila'],'limite'=>self::BACKFILL_SIZE];
+    }
+
+    public function enqueueExisting(array $data,string $key):array
+    {
+        Access::requireAdmin();$period=Input::id($data['codperiodo']??null);
+        return Settings::lock($this->db,fn()=>$this->db->atomic(fn()=>(new Operations($this->db))->run($key,'microsoft365_incluir_alunos',
+            ['codperiodo'=>$period,'codcoligada'=>Coligadas::current()],function()use($period){
+                $s=Settings::read();[$from,$scope]=$this->existingScope($period,$s);
+                $people=$this->db->rows('SELECT DISTINCT a.codpessoa'.$from.' AND j.idconta IS NULL ORDER BY a.codpessoa LIMIT %d',[...$scope,self::BACKFILL_SIZE]);
+                $count=0;
+                foreach($people as $person)if($this->enqueuePerson((int)$person['codpessoa'],$s['tenant'],false,true))$count++;
+                return ['enfileirados'=>$count]+$this->previewExisting($period);
+            })));
+    }
+
+    private function existingScope(int $period,array $settings):array
+    {
+        if(!self::available()||!Settings::ready()||!$settings['ativo'])throw new RuleViolation('Ative a integração Microsoft 365 para incluir alunos já matriculados.');
+        $company=Coligadas::current();
+        $periods=$this->db->table('periodos_letivos');
+        if(!$this->db->row("SELECT codperiodo FROM $periods WHERE codperiodo=%d AND codcoligada=%d AND data_fim >= %s",[$period,$company,Input::today()]))throw new RuleViolation('Selecione um período vigente da coligada.');
+        $accounts=$this->db->table(self::TABLE);$people=$this->db->table('pessoas');$students=$this->db->table('alunos');$enrollments=$this->db->table('matriculas');
+        $institutional="LOWER(COALESCE(p.email,'')) LIKE %s OR LOWER(COALESCE(p.email,'')) LIKE %s";
+        $from=" FROM $students a JOIN $people p ON p.codpessoa=a.codpessoa
+            LEFT JOIN $accounts j ON j.tenant=%s AND j.codpessoa=a.codpessoa
+            WHERE a.codcoligada=%d AND a.ativo=1 AND p.ativo=1 AND EXISTS (SELECT 1 FROM $enrollments m WHERE m.idaluno=a.idaluno
+            AND m.codcoligada=a.codcoligada AND m.codperiodo=%d AND m.excluido_em IS NULL AND m.status IN ".EnrollmentStatus::sql().')';
+        $domain=$settings['dominio'];
+        return [$from,[$settings['tenant'],$company,$period],$institutional,['%@'.$domain,'%@%.'.$domain]];
     }
 
     private function activeEnrollment(int $person):bool
@@ -71,12 +118,14 @@ final class Microsoft365Accounts
     {
         Access::requireAdmin();$s=Settings::show();$table=$this->db->table(self::TABLE);$people=$this->db->table('pessoas');
         $page=max(1,min(100000,$page));
-        $data=['configuracao'=>$s,'items'=>[],'total'=>0,'page'=>$page];
+        $data=['configuracao'=>$s,'items'=>[],'total'=>0,'page'=>$page,'periodos'=>[],'periodo_atual'=>SchoolSettings::current()];
         if(!self::available()||!Settings::bound()||$s['tenant']==='')return $data;
         $data['items']=$this->db->rows("SELECT j.idconta,p.nome,j.upn,j.situacao,j.acao,j.erro FROM $table j JOIN $people p ON p.codpessoa=j.codpessoa
             WHERE j.tenant=%s ORDER BY j.atualizado_em DESC,j.idconta DESC LIMIT 20 OFFSET %d",[$s['tenant'],($page-1)*20]);
         $data['total']=(int)$this->db->row("SELECT COUNT(*) AS n FROM $table WHERE tenant=%s",[$s['tenant']])['n'];
         $data['situacoes']=self::STATUS;
+        if($s['ativo']&&$s['credencial_pronta'])$data['periodos']=$this->db->rows('SELECT codperiodo,codigo,descricao FROM '.$this->db->table('periodos_letivos').
+            ' WHERE codcoligada=%d AND data_fim >= %s ORDER BY data_inicio DESC,codperiodo DESC',[Coligadas::current(),Input::today()]);
         return $data;
     }
 
@@ -109,8 +158,8 @@ final class Microsoft365Accounts
             foreach($rows as $row){
                 if(microtime(true)>$deadline)break;
                 try{
-                    if($row['acao']==='criar')$this->provision($row,$s,$client);
-                    else $this->deprovision($row,$client);
+                    if($row['acao']==='excluir')$this->deprovision($row,$client);
+                    else $this->provision($row,$s,$client);
                 }catch(RuleViolation $e){
                     $tries=(int)$row['tentativas']+1;$retry=$tries<8&&in_array($e->getCode(),[408,409,429,500,502,503,504],true);
                     $this->finish($row,$retry?'pendente':'conferir',$e->getMessage(),$retry?min(3600,60*2**$tries):null,$tries);
@@ -130,15 +179,8 @@ final class Microsoft365Accounts
         $p=$this->db->get('pessoas',$person);
         if(!$row['upn']){
             $domain=$settings['dominio'];$email=strtolower((string)$p['email']);
-            if(str_ends_with($email,'@'.$domain))throw new RuleViolation('Já existe um e-mail institucional no cadastro. Confira a conta existente no Microsoft 365.');
-            $name=trim(preg_replace('/[^a-z0-9 ]/','',strtolower(remove_accents($p['nome']))));
-            $parts=preg_split('/ +/',$name,-1,PREG_SPLIT_NO_EMPTY);
-            if(!$parts)throw new RuleViolation('Informe o nome do aluno para gerar o e-mail.');
-            $alias=count($parts)>1?substr($parts[0],0,28).'.'.substr(end($parts),0,28):substr($parts[0],0,57);
-            $upn=$alias.'@'.$domain;
-            if($client->user($upn)||$this->db->row('SELECT idconta FROM '.$this->db->table(self::TABLE).' WHERE tenant=%s AND upn=%s',[$row['tenant'],$upn]))$upn=substr($alias,0,48).'.'.strtolower(substr($row['marca'],2)).'@'.$domain;
-            $row['upn']=$upn;
-            $this->db->update(self::TABLE,(int)$row['idconta'],['upn'=>$upn]);
+            $row['upn']=$this->address($row,$p['nome'],$email,$domain,$client);
+            $this->db->update(self::TABLE,(int)$row['idconta'],['upn'=>$row['upn']]);
         }
         $remote=$client->user($row['idremoto']?:$row['upn']);
         if(!$remote&&$row['idremoto']){
@@ -185,6 +227,29 @@ final class Microsoft365Accounts
             $this->finish($row,$tries<30?'caixa_pendente':'conferir',$tries<30?null:'A Microsoft ainda não confirmou a caixa de e-mail.', $tries<30?300:null,$tries);return;
         }
         $this->finish($row,'ativa');
+    }
+
+    private function address(array $row,string $name,string $email,string $domain,Client $client):string
+    {
+        $existing=$row['acao']==='incluir';
+        $registered=str_ends_with($email,'@'.$domain);
+        if($registered&&!$existing)throw new RuleViolation('Já existe um e-mail institucional no cadastro. Confira a conta existente no Microsoft 365.');
+        if($existing&&!$registered&&filter_var($email,FILTER_VALIDATE_EMAIL)&&$client->user($email))throw new RuleViolation('O e-mail cadastrado já tem uma conta no Microsoft 365. Confira essa conta antes de criar outro endereço.');
+        if($registered){
+            if(!filter_var($email,FILTER_VALIDATE_EMAIL)||!preg_match('/^[a-z0-9][a-z0-9._-]{0,63}$/D',strstr($email,'@',true)))throw new RuleViolation('O e-mail institucional cadastrado precisa de conferência.');
+            $alias=strstr($email,'@',true);
+        }else{
+            $name=trim(preg_replace('/[^a-z0-9 ]/','',strtolower(remove_accents($name))));
+            $parts=preg_split('/ +/',$name,-1,PREG_SPLIT_NO_EMPTY);
+            if(!$parts)throw new RuleViolation('Informe o nome do aluno para gerar o e-mail.');
+            $alias=count($parts)>1?substr($parts[0],0,28).'.'.substr(end($parts),0,28):substr($parts[0],0,57);
+        }
+        $upn=$alias.'@'.$domain;
+        $known=$this->db->row('SELECT idconta FROM '.$this->db->table(self::TABLE).' WHERE tenant=%s AND upn=%s',[$row['tenant'],$upn]);
+        $remote=$client->user($upn);
+        if(($registered&&($remote||$known))||($existing&&$remote&&!$known))throw new RuleViolation('Já existe uma conta com este e-mail no Microsoft 365. Confira o cadastro antes de criar outro endereço.');
+        if(!$remote&&!$known)return $upn;
+        return substr($alias,0,48).'.'.strtolower(substr($row['marca'],2)).'@'.$domain;
     }
 
     private function deprovision(array $row,Client $client):void

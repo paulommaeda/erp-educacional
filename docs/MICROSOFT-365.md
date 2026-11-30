@@ -25,6 +25,12 @@ Referências da Microsoft para [criar usuários](https://learn.microsoft.com/gra
 3. Teste o fluxo com conta e diretório de testes antes de usar o ambiente do colégio. A vinculação à URL do ERP impede que uma cópia em outro domínio reutilize a automação automaticamente. Use credenciais separadas se quiser ativar a integração no sandbox.
 4. Habilite a integração. As próximas matrículas e transferências entram na fila, processada automaticamente pelo WordPress a cada cinco minutos. A tela de configuração permite processar um lote ou reenfileirar um registro que precisa de conferência. As contas preexistentes continuam sob gestão direta do Microsoft 365.
 
+## Incluir alunos já matriculados
+
+Com a integração ativa, em **Configurações → Microsoft 365 → Alunos já matriculados**, selecione o período e clique em **Consultar alunos**. A prévia considera matrículas abertas no período da coligada selecionada. Ela mostra quantos alunos podem ser incluídos, quantos já estão na integração e quantos dos novos cadastros já informam um endereço institucional.
+
+Clique em **Enfileirar alunos** para incluir o período em lotes. O WordPress processa a criação em segundo plano. **Processar fila** executa um lote de envios na hora. Um e-mail da ficha no domínio configurado é usado se a conta ainda não existir. Se o ERP encontrar uma conta preexistente no Microsoft 365 para o endereço da ficha ou para o endereço sugerido, ela fica para conferência antes de qualquer criação. Contas já vinculadas seguem o fluxo normal de rematrícula e transferência.
+
 ## Primeiro acesso e conferência
 
 Depois de confirmada a criação da caixa, o administrador redefine a senha no **Centro de administração do Microsoft 365 → Usuários → Usuários ativos** e entrega a credencial de primeiro acesso pelo canal adotado pelo colégio. A senha inicial aleatória usada na criação não fica armazenada no ERP.

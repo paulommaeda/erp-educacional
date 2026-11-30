@@ -482,9 +482,9 @@
   }
   async function microsoftSettings(){
     const section=card('E-mail institucional dos alunos'),out=h('div'),notice=h('p');notice.setAttribute('role','status');
-    const form=h('form',undefined,'ederp-form'),tools=h('div',undefined,'ederp-tools');
-    root.append(section);section.append(form,tools,notice,out);
-    let page=1,s,total=0;
+    const form=h('form',undefined,'ederp-form'),tools=h('div',undefined,'ederp-tools'),existing=h('section');
+    root.append(section);section.append(form,tools,notice,existing,out);
+    let page=1,s,total=0,periodSignature='';
     function config(){
       const active=checkbox('ativo','Criar na matrícula e excluir na transferência externa',s.ativo);
       form.replaceChildren(input('tenant','ID do diretório (tenant)','text',s.tenant).node,
@@ -510,6 +510,41 @@
     }),true);
     const previous=button('Anterior',()=>move(page-1),true),next=button('Próxima',()=>move(page+1),true);
     tools.append(test,process);
+    function existingStudents(periods,current){
+      const signature=JSON.stringify([periods,current]);
+      if(signature===periodSignature)return;
+      periodSignature=signature;existing.replaceChildren();
+      if(!periods.length)return;
+      const choices=[['','Selecione o período'],...periods.map(p=>[p.codperiodo,p.codigo+' — '+p.descricao])];
+      const period=select('codperiodo','Período letivo',choices,periods.some(p=>String(p.codperiodo)===String(current))?String(current):'');
+      const controls=h('div',undefined,'ederp-tools'),status=h('p');status.setAttribute('role','status');
+      let checked='',remaining=0;
+      function summary(data){return data.disponiveis+' para incluir ('+data.com_email+' com endereço institucional informado) · '+data.na_fila+' já registrados na integração';}
+      async function run(work){
+        period.input.disabled=consult.disabled=enqueue.disabled=true;
+        try{await work();}catch(e){checked='';status.textContent=e.message;}
+        finally{period.input.disabled=consult.disabled=false;enqueue.disabled=checked!==period.input.value||!remaining;}
+      }
+      const consult=button('Consultar alunos',()=>run(async()=>{
+        const id=period.input.value;if(!id)throw Error('Selecione o período letivo.');
+        const data=await api('microsoft365/alunos-existentes?'+new URLSearchParams({codperiodo:id}));
+        checked=id;remaining=data.disponiveis;status.textContent=summary(data);
+      }),true);
+      const enqueue=button('Enfileirar alunos',()=>run(async()=>{
+        const id=checked;let count=0;
+        while(remaining>0){
+          const data=await api('microsoft365/alunos-existentes',{codperiodo:id},key());
+          count+=data.enfileirados;remaining=data.disponiveis;
+          status.textContent=count+' aluno(s) incluído(s) na fila. '+summary(data);
+          if(!data.enfileirados)break;
+        }
+        page=1;await load();
+      }));
+      enqueue.disabled=true;
+      period.input.addEventListener('change',()=>{checked='';remaining=0;enqueue.disabled=true;status.textContent='';});
+      controls.append(period.node,consult,enqueue);
+      existing.append(h('h3','Alunos já matriculados'),controls,status);
+    }
     async function move(target){
       previous.disabled=next.disabled=true;
       const before=page;page=target;
@@ -519,6 +554,7 @@
       const data=await api('microsoft365/configuracao?page='+page);
       total=data.total;
       if(!s){s=data.configuracao;config();}
+      existingStudents(data.periodos||[],data.periodo_atual);
       const retry=row=>{const b=button('Reprocessar',()=>action(b,async()=>{
         await api('microsoft365/'+row.idconta+'/reprocessar',{confirmado:true},key());await load();
       }),true);return row.situacao==='conferir'?[b]:[];};
