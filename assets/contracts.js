@@ -54,7 +54,8 @@
   pagination.setAttribute('aria-label','Páginas de contratos');pagination.append(previous,pageInfo,next);
   if(student)headerTools.append(link('Ver todos os alunos',canContracts?'contratos':'bolsas'));
   if(canDiscounts&&window.EDERPScholarships)headerTools.append(button('Bolsas por aluno',()=>window.EDERPScholarships.chooseStudent(load)));
-  if(canContracts&&EDERP.caps?.admin)headerTools.append(button('Configurar assinatura eletrônica',signatureSettings));
+  if(canContracts&&EDERP.caps?.admin)headerTools.append(button('Configurar assinatura eletrônica',signatureSettings),
+    button('Documentos já aprovados',approvedContracts,'erp-secondary'));
   if(headerTools.childElementCount)listPanel.append(headerTools);
   listPanel.append(searchForm);
 
@@ -416,6 +417,60 @@
       form.append(base.node,user.node,password.node,secret.node,callback.node,h('p','No site de assinaturas, cadastre esta URL e o mesmo segredo em Contratos educacionais → Configurações → Retorno ao ERP Educacional.'),automaticLabel);
       m.content.append(form);bind(m,form,'assinatura-eletronica/configuracao',()=>({base:base.input.value,usuario:user.input.value,senha:password.input.value,segredo:secret.input.value,enviar_apos_documentos:automatic.checked}),async()=>{notice.textContent='Integração de assinatura salva para esta coligada.';});
     }catch(error){m.status.textContent=error.message;}
+  }
+  function approvedContracts(){
+    const m=modal('Contratos com documentos já aprovados'),path='assinatura-eletronica/documentos-aprovados';
+    const help=h('p','Confira os contratos sem envio anterior. Ao incluir um contrato na fila, o ERP enviará o convite ao responsável financeiro.');
+    const results=h('div'),actions=h('div',undefined,'erp-contract-toolbar');
+    const send=button('Enfileirar selecionados',enqueue);
+    const back=button('Anterior',()=>{if(cursors.length>1){cursors.pop();loadApproved();}},'erp-secondary');
+    const forward=button('Próximos',()=>{if(following){cursors.push(following);loadApproved();}},'erp-secondary');
+    const again=button('Atualizar lista',()=>{cursors=[''];loadApproved();},'erp-secondary');
+    actions.setAttribute('aria-label','Ações dos contratos com documentos aprovados');
+    actions.append(send,back,forward,again);m.content.append(help,results,actions);
+    let cursors=[''],following=null,options=[],retry=null;
+    function busy(value){
+      m.dialog.dataset.busy=value?'1':'0';m.close.disabled=again.disabled=value;
+      for(const input of options)input.disabled=value;
+      send.disabled=value||!options.some(input=>input.checked);
+      back.disabled=value||cursors.length===1;forward.disabled=value||!following;
+    }
+    async function loadApproved({status='',keep=false}={}){
+      if(!keep)m.status.textContent='Consultando contratos...';
+      results.replaceChildren();options=[];following=null;retry=null;busy(true);
+      try{
+        const cursor=cursors[cursors.length-1];
+        const data=await api(path+(cursor?'?apos='+encodeURIComponent(cursor):''));
+        following=data.proximo;
+        if(!data.items.length){
+          results.append(h('p',following?'Nenhum contrato elegível neste grupo. Consulte os próximos.':'Nenhum contrato elegível nesta consulta.'));
+        }else{
+          const rows=h('ul',undefined,'erp-contract-approved');
+          for(const c of data.items){
+            const row=h('li'),label=h('label',undefined,'erp-contract-selection'),input=h('input'),detail=h('span');
+            input.type='checkbox';input.value=c.idcontrato;input.checked=true;
+            input.onchange=()=>{retry=null;send.disabled=!options.some(option=>option.checked);};
+            detail.append(h('strong',c.aluno+' · RA '+c.ra),h('small',c.numero+' · '+c.periodo+' · '+c.turma));
+            label.append(input,detail);row.append(label);rows.append(row);options.push(input);
+          }
+          results.append(rows);
+        }
+        m.status.textContent=status;
+      }catch(error){m.status.textContent=(status?status+' ':'')+error.message;}
+      finally{busy(false);}
+    }
+    async function enqueue(){
+      const ids=options.filter(input=>input.checked).map(input=>input.value);
+      if(!ids.length||m.dialog.dataset.busy==='1')return;
+      if(!retry)retry=uuid();
+      busy(true);m.status.textContent='Enfileirando contratos...';
+      try{
+        const data=await api(path,{contratos:ids},retry);
+        const status=data.enfileirados+' contrato(s) incluído(s) na fila.'+(data.fora_da_fila?' '+data.fora_da_fila+' já estavam na fila ou deixaram de atender aos critérios.':'');
+        await loadApproved({status,keep:true});
+      }catch(error){m.status.textContent=error.message;busy(false);}
+    }
+    loadApproved();
   }
   async function signaturePanel(c,m){
     const section=h('section',undefined,'erp-contract-signature'),title=h('h3','Assinatura eletrônica'),body=h('div'),feedbackNode=feedback();

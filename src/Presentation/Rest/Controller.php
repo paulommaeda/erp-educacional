@@ -52,6 +52,9 @@ final class Controller
         $manageSignatures=fn()=>Access::canManageContracts();
         $this->route('/assinatura-eletronica/configuracao','GET',fn()=>Access::isAdmin(),fn()=>\EducacionalERP\Infrastructure\Signature\Settings::publicData());
         $this->route('/assinatura-eletronica/configuracao','POST',fn()=>Access::isAdmin(),fn($r)=>\EducacionalERP\Infrastructure\Signature\Settings::save($this->payload($r)));
+        $auto=new \EducacionalERP\Application\AutomaticSignatures($this->db);
+        $this->route('/assinatura-eletronica/documentos-aprovados','GET',fn()=>Access::isAdmin(),fn($r)=>$auto->approvedContracts($r->get_param('apos')));
+        $this->route('/assinatura-eletronica/documentos-aprovados','POST',fn()=>Access::isAdmin(),fn($r)=>$auto->enqueueApproved($this->payload($r),$this->key($r)));
         $this->route($sigPath,'GET',$manageSignatures,fn($r)=>$signatures->listing((int)$r['id']));
         $this->route($sigPath.'/enviar','POST',$manageSignatures,fn($r)=>$signatures->send((int)$r['id'],$this->payload($r),$this->key($r)));
         $envio=$sigPath.'/(?P<envio>[1-9][0-9]{0,17})';

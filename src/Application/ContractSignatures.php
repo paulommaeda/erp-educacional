@@ -8,6 +8,7 @@ use EducacionalERP\Infrastructure\WordPress\Access;
 
 final class ContractSignatures
 {
+    public const PLACEHOLDER='Contrato registrado pela secretaria.';
     private const OPEN=['preparado','draft','sent','viewed'];
     private const TERMINAL=['signed','expired','cancelled'];
     private const PUBLIC_FIELDS='idenvio,revisao,referencia,uuid,situacao,original_hash,final_hash,assinado_em,vinculado,criado_em';
@@ -103,8 +104,8 @@ final class ContractSignatures
             $checklist=new DocumentChecklist($this->db);
             $student=$checklist->activeStudent($studentId);
             if(!$student||(int)$student['codcoligada']!==Coligadas::current()||!$checklist->requiredApproved($student))return null;
-            $this->validateAutomaticRecipient($c,$studentId);
-            if(trim((string)$c['termo_snapshot'])===''||$c['termo_snapshot']==='Contrato registrado pela secretaria.')
+            $this->automaticRecipient($c,$studentId);
+            if(trim((string)$c['termo_snapshot'])===''||$c['termo_snapshot']===self::PLACEHOLDER)
                 throw new RuleViolation('Preencha o texto do contrato ou vincule um modelo para enviar a assinatura.');
             if($latest){
                 if($latest['revisao_hash']!==self::fingerprint($c))
@@ -116,7 +117,7 @@ final class ContractSignatures
         if($attempt!==null)$this->transmit($this->db->get('assinatura_envios',$attempt),true);
     }
 
-    private function validateAutomaticRecipient(array $contract,int $student):void
+    public function automaticRecipient(array $contract,int $student):void
     {
         $links=$this->db->table('aluno_responsaveis');$people=$this->db->table('pessoas');
         $rows=$this->db->rows("SELECT v.codpessoa_responsavel FROM $links v JOIN $people p ON p.codpessoa=v.codpessoa_responsavel
@@ -125,6 +126,15 @@ final class ContractSignatures
             [Coligadas::current(),$student]);
         if(count($rows)!==1||(int)$rows[0]['codpessoa_responsavel']!==(int)$contract['codpessoa_rf_atual'])
             throw new RuleViolation('Confira se o responsável financeiro do contrato corresponde ao vínculo vigente do aluno.');
+        $this->recipient((int)$contract['codpessoa_rf_atual']);
+    }
+
+    private function recipient(int $id):array
+    {
+        $person=$this->db->get('pessoas',$id);
+        $cpf=preg_replace('/\D/','',(string)$person['cpf']);
+        if(!Cpf::valid($cpf)||!is_email($person['email']??'')||empty($person['data_nascimento']))throw new RuleViolation('Confira CPF, data de nascimento e e-mail do responsável financeiro na ficha da pessoa.');
+        return ['guardian_name'=>$person['nome'],'guardian_email'=>$person['email'],'guardian_cpf'=>$cpf,'guardian_birth_date'=>Input::date($person['data_nascimento'])];
     }
 
     private function latestAttempt(int $id):?array
@@ -138,10 +148,7 @@ final class ContractSignatures
         $id=(int)$c['idcontrato'];$company=(int)$c['codcoligada'];
         $settings=Settings::read();
         if(!$settings['base']||!$settings['senha'])throw new RuleViolation('Configure a assinatura eletrônica desta coligada.');
-        $person=$this->db->get('pessoas',(int)$c['codpessoa_rf_atual']);
-        $cpf=preg_replace('/\D/','',(string)$person['cpf']);
-        if(!Cpf::valid($cpf)||!is_email($person['email']??'')||empty($person['data_nascimento']))throw new RuleViolation('Confira CPF, data de nascimento e e-mail do responsável financeiro na ficha da pessoa.');
-        $birth=Input::date($person['data_nascimento']);
+        $recipient=$this->recipient((int)$c['codpessoa_rf_atual']);
         $contracts=new Contracts($this->db,new Operations($this->db));
         $detail=$contracts->detailForSignature($id);
         if((string)$detail['versao']!==(string)$c['versao'])throw new RuleViolation('O contrato mudou durante a emissão. Reabra a ficha e confira o texto.');
@@ -150,11 +157,10 @@ final class ContractSignatures
         if($bytes===false||strlen($bytes)>8*1024*1024)throw new RuleViolation('O PDF original deve ter até 8 MiB.');
         $hash=hash('sha256',$bytes);
         $ref='erp-'.substr(hash('sha256',home_url('/')),0,16).'/coligada-'.$company.'/contrato-'.$id.'/rev-'.$revision;
-        $payload=['external_ref'=>$ref,'student_ref'=>(string)$detail['ra'],'student_name'=>$detail['aluno'],'guardian_name'=>$person['nome'],
-            'guardian_email'=>$person['email'],'guardian_cpf'=>$cpf,'guardian_birth_date'=>$birth,'mode'=>'send',
+        $payload=['external_ref'=>$ref,'student_ref'=>(string)$detail['ra'],'student_name'=>$detail['aluno'],...$recipient,'mode'=>'send',
             'document'=>['title'=>'Contrato '.$c['numero'],'institution'=>$this->db->get('coligadas',$company)['nome'],'pdf_base64'=>$pdf['conteudo'],'sha256'=>$hash]];
         $attempt=$this->db->insert('assinatura_envios',['idcontrato'=>$id,'revisao'=>$revision,'api_base'=>$settings['base'],'referencia'=>$ref,
-            'original_hash'=>$hash,'revisao_hash'=>self::fingerprint($c),'responsavel_nome'=>$person['nome'],'pedido_json'=>wp_json_encode($payload),
+            'original_hash'=>$hash,'revisao_hash'=>self::fingerprint($c),'responsavel_nome'=>$recipient['guardian_name'],'pedido_json'=>wp_json_encode($payload),
             'automatico'=>(int)$automatic,'consultar_apos'=>gmdate('Y-m-d H:i:s',time()+300)]);
         $this->db->audit('assinatura_envios',$attempt,$automatic?'preparar_pdf_automatico':'preparar_pdf',null,['idcontrato'=>$id,'referencia'=>$ref,'sha256'=>$hash],$key);
         return $attempt;

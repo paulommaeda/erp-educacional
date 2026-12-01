@@ -57,7 +57,7 @@ final class MenuPolicy
         if(str_starts_with($path,'/exclusoes')||($path==='/configuracoes'&&$method!=='GET'))return false;
         if(str_starts_with($path,'/perfis')||str_starts_with($path,'/importacao')||str_starts_with($path,'/contas'))return false;
         $path=preg_replace('~^/integracao/(?=contratos/|descontos/|bolsas$)~','/',$path);
-        if($path==='/assinatura-eletronica/configuracao')return Access::isAdmin();
+        if(in_array($path,['/assinatura-eletronica/configuracao','/assinatura-eletronica/documentos-aprovados'],true))return Access::isAdmin();
         if(preg_match('~^/contratos/[^/]+/assinatura(?:/|$)~',$path))return Access::canManageContracts();
         if($path==='/contratos'||preg_match('~^/alunos/[^/]+/contratos$~',$path))return Access::canReadContracts();
         if($method==='GET'&&preg_match('~^/contratos/[^/]+/resumo$~',$path))return Access::canReadContracts();

@@ -1,6 +1,6 @@
-# ERP Educacional - 0.19.75
+# ERP Educacional - 0.19.76
 
-Em **Contratos → Configurar assinatura eletrônica**, o administrador pode ativar, por coligada, o envio ao responsável financeiro assim que todos os documentos obrigatórios aplicáveis ao aluno forem aprovados. O ERP considera o contrato da matrícula ativa mais recente. A opção começa desmarcada e só é acionada em novas aprovações ou na criação de um contrato para um aluno com os documentos aprovados.
+Em **Contratos → Configurar assinatura eletrônica**, o administrador pode ativar, por coligada, o envio ao responsável financeiro assim que todos os documentos obrigatórios aplicáveis ao aluno forem aprovados. O ERP considera o contrato da matrícula ativa mais recente. Para incluir alunos com documentos já aprovados, abra **Contratos → Documentos já aprovados**, revise os contratos sem envio anterior e coloque os selecionados na fila.
 
 Em **Configurações → Microsoft 365**, configure a criação automática de e-mails de estudantes e a exclusão recuperável das contas gerenciadas pelo ERP após transferência externa. A mesma tela permite consultar e incluir alunos que já estavam matriculados, por período letivo. A integração começa desativada. Veja [configuração e primeiro acesso](docs/MICROSOFT-365.md).
 
