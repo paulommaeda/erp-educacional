@@ -11,7 +11,7 @@ final class Settings
 {
     public static function read():array
     {
-        return array_replace(['base'=>'','usuario'=>'','senha'=>'','segredo'=>''],(array)get_option(Coligadas::option('ederp_assinatura'),[]));
+        return array_replace(['base'=>'','usuario'=>'','senha'=>'','segredo'=>'','enviar_apos_documentos'=>false],(array)get_option(Coligadas::option('ederp_assinatura'),[]));
     }
 
     public static function publicData():array
@@ -19,6 +19,7 @@ final class Settings
         Access::requireAdmin();
         $s=self::read();
         return ['base'=>$s['base'],'usuario'=>$s['usuario'],'tem_senha'=>$s['senha']!=='','tem_segredo'=>$s['segredo']!=='',
+            'enviar_apos_documentos'=>(bool)$s['enviar_apos_documentos'],
             'retorno'=>rest_url('erp-educacional/v1/assinatura-eletronica/retorno')];
     }
 
@@ -44,6 +45,8 @@ final class Settings
             $s['segredo']=EncryptedSettings::encrypt($secret);
         }
         $s['base']=$base;$s['usuario']=$user;
+        if(array_key_exists('enviar_apos_documentos',$data))$s['enviar_apos_documentos']=$data['enviar_apos_documentos']===true;
+        if($s['enviar_apos_documentos']&&$s['senha']==='')throw new RuleViolation('Configure a senha de aplicativo para ativar o envio automático.');
         update_option(Coligadas::option('ederp_assinatura'),$s,false);
         return self::publicData();
     }

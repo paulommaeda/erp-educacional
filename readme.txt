@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.74
+Stable tag: 0.19.75
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,9 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.75 =
+* Envio automático do contrato ao responsável financeiro após aprovação de todos os documentos obrigatórios do aluno, com opção por coligada e acompanhamento na ficha do contrato.
 
 = 0.19.74 =
 * Microsoft 365 oferece acesso inicial autenticado e aviso opcional por e-mail aos responsáveis quando a caixa do aluno fica pronta.

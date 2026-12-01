@@ -2,19 +2,28 @@
 declare(strict_types=1);
 namespace EducacionalERP\Infrastructure\Signature;
 
-use EducacionalERP\Application\{Coligadas,ContractSignatures};
+use EducacionalERP\Application\{AutomaticSignatures,Coligadas,ContractSignatures};
 use EducacionalERP\Domain\{RuleViolation,Store};
-use EducacionalERP\Infrastructure\WordPress\SchemaMigration;
+use EducacionalERP\Infrastructure\WordPress\{DocumentNotifications,SchemaMigration};
 
 final class Notifications
 {
     public const HOOK='ederp_consultar_assinaturas';
+    public const AUTO_HOOK='ederp_enviar_assinaturas_automaticas';
 
     public static function register(Store $db):void
     {
         add_action('rest_api_init',static function()use($db){self::routes($db);});
         add_action('init',static function(){if(!wp_next_scheduled(self::HOOK))wp_schedule_event(time()+300,'hourly',self::HOOK);});
         add_action(self::HOOK,static function()use($db){if(!SchemaMigration::pending())(new ContractSignatures($db))->reconcile();});
+        $process=static function()use($db){if(!SchemaMigration::pending())(new AutomaticSignatures($db))->process();};
+        add_action(self::AUTO_HOOK,$process);
+        add_action(DocumentNotifications::HOOK,$process,5);
+    }
+
+    public static function wakeAutomatic():void
+    {
+        if(!wp_next_scheduled(self::AUTO_HOOK))wp_schedule_single_event(time()+1,self::AUTO_HOOK);
     }
 
     public static function routes(Store $db):void

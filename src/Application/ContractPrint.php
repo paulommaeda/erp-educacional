@@ -12,7 +12,13 @@ final class ContractPrint
     public function __construct(private Store $db,private Contracts $contracts) {}
     public function download(int $id):array
     {
-        $contract=$this->contracts->detail($id);$company=$this->db->get('coligadas',(int)$contract['codcoligada']);
+        return $this->render($this->contracts->detail($id));
+    }
+
+    /** Render a contract already read in the authorized company scope. */
+    public function render(array $contract):array
+    {
+        $company=$this->db->get('coligadas',(int)$contract['codcoligada']);
         $school=Coligadas::within((int)$contract['codcoligada'],static function()use($company){
             $saved=get_option(SchoolIdentity::option(),false);$identity=SchoolIdentity::read();
             if($saved===false)$identity['nome']=$company['nome'];

@@ -100,7 +100,10 @@ final class StudentDocuments
             $reason=$status==='rejeitado'?trim(sanitize_textarea_field(Input::text($data['motivo']??null,1000))):null;if($status==='rejeitado'&&$reason==='')throw new RuleViolation('Informe o motivo da rejeição para orientar o responsável.');
             $valid=['status'=>$status,'motivo'=>$reason,'ativo_unico'=>$status==='aprovado'?1:null,'revisado_por_wp_user_id'=>get_current_user_id(),'revisado_em'=>gmdate('Y-m-d H:i:s')];
             if($status==='aprovado'){$bytes=$this->files->read((string)$row['arquivo_token']);if(!hash_equals($row['sha256'],hash('sha256',$bytes)))throw new RuleViolation('Arquivo sem integridade. Rejeite o documento e solicite um novo envio.');}
-            $this->db->update('aluno_documentos',$id,$valid);$this->db->audit('aluno_documentos',$id,'conferir',['status'=>$row['status']],$valid,$key);(new \EducacionalERP\Infrastructure\WordPress\DocumentNotifications($this->db))->document($id,$status);return ['iddocumento'=>$id,'status'=>$status];
+            $this->db->update('aluno_documentos',$id,$valid);$this->db->audit('aluno_documentos',$id,'conferir',['status'=>$row['status']],$valid,$key);
+            if($status==='aprovado')(new AutomaticSignatures($this->db))->enqueueCurrent((int)$row['idaluno']);
+            (new \EducacionalERP\Infrastructure\WordPress\DocumentNotifications($this->db))->document($id,$status);
+            return ['iddocumento'=>$id,'status'=>$status];
         }));try{$this->cleanupRejected();}catch(\Throwable $ignored){}return $result;
     }
     public function download(int $id,bool $staff=false):array
