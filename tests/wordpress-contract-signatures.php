@@ -155,10 +155,66 @@ try{
     $db->update('contratos',(int)$fresh['idcontrato'],['termo_snapshot'=>'Revisão nova antes da primeira entrega.']);
     $retired=sigPass(sigReq($api4.'/'.$draft['idenvio'].'/cancelar','POST',[]),'revisão preparada pode ser encerrada antes de uma nova emissão')['items'][0];
     sigCheck($retired['situacao']==='cancelled'&&end($issuedBodies)['mode']==='draft','reserva cancelada não solicita convite para o texto anterior');
+    $docs=new \EducacionalERP\Application\StudentDocuments($db,new class implements \EducacionalERP\Domain\StudentFiles{
+        public function put(array $file):array{
+            return ['arquivo_token'=>bin2hex(random_bytes(32)),'arquivo_nome'=>'ficcao.pdf','arquivo_mime'=>'application/pdf','tamanho'=>4,'sha256'=>hash('sha256','test')];
+        }
+        public function read(string $token):string{return 'test';}
+        public function delete(string $token):bool{return true;}
+    });
+    $required=(int)$docs->saveType(['nome'=>'Certidão fictícia','obrigatorio'=>1],$key())['idtipo_documento'];
+    $mother=(int)$docs->saveType(['nome'=>'Documento da mãe','obrigatorio'=>1,'condicao'=>'mae'],$key())['idtipo_documento'];
+    $docs->saveType(['nome'=>'Documento do pai','obrigatorio'=>1,'condicao'=>'pai'],$key());
+    $optional=(int)$docs->saveType(['nome'=>'Documento opcional'],$key())['idtipo_documento'];
+    $optionalRejected=(int)$docs->saveType(['nome'=>'Outro documento opcional'],$key())['idtipo_documento'];
+    $auto=$make('000127');$autoId=(int)$auto['idcontrato'];
+    $autoStudent=(int)$db->get('matriculas',(int)$auto['idmatricula'])['idaluno'];
+    $approve=fn(int $doc)=>$docs->review($doc,['versao'=>1,'status'=>'aprovado'],$key());
+    $upload=fn(int $type)=>(int)$docs->upload($autoStudent,$type,['name'=>'ficcao.pdf'],$key(),true)['iddocumento'];
+    $runAuto=static function()use($admin){wp_set_current_user(0);do_action(Notifications::AUTO_HOOK);wp_set_current_user($admin->ID);};
+    $autoInvites=count($issuedBodies);
+    $approve($upload($required));$runAuto();
+    sigCheck(count($issuedBodies)===$autoInvites&&!wp_next_scheduled(Notifications::AUTO_HOOK),'envio automático começa desativado');
+    $enabled=sigPass(sigReq($config,'POST',['base'=>$base,'usuario'=>$user,'enviar_apos_documentos'=>true]),'administrador ativa automação preservando credenciais');
+    sigCheck($enabled['enviar_apos_documentos']&&sigReq($config)->get_data()['enviar_apos_documentos'],'parâmetro persiste ao reabrir a tela');
+    $runAuto();
+    sigCheck(count($issuedBodies)===$autoInvites,'ativar a automação não envia contratos anteriores em lote');
+    $optionalDoc=$upload($optional);$motherDoc=$upload($mother);
+    $approve($optionalDoc);$runAuto();
+    sigCheck(count($issuedBodies)===$autoInvites,'documento obrigatório em análise impede o envio');
+    $docs->review($motherDoc,['versao'=>1,'status'=>'rejeitado','motivo'=>'Reenviar documento completo.'],$key());
+    $runAuto();
+    sigCheck(count($issuedBodies)===$autoInvites,'documento obrigatório rejeitado não envia contrato');
+    $docs->review($upload($optionalRejected),['versao'=>1,'status'=>'rejeitado','motivo'=>'Reenviar se desejar.'],$key());
+    $motherDoc=$upload($mother);$approve($motherDoc);
+    sigCheck(wp_next_scheduled(Notifications::AUTO_HOOK)!==false&&count($issuedBodies)===$autoInvites,'última aprovação confirmada agenda o envio');
+    $offlineIssue=true;$runAuto();
+    $autoApi=$root.'contratos/'.$autoId.'/assinatura';$autoFailure=sigReq($autoApi)->get_data();
+    sigCheck($autoFailure['automatico_pendente']&&$autoFailure['automatico_erro']&&$autoFailure['items'][0]['situacao']==='preparado'
+        &&$db->get('aluno_documentos',$motherDoc)['status']==='aprovado','falha de envio preserva aprovação, referência e nova tentativa');
+    $db->query('UPDATE '.$db->table('contratos').' SET assinatura_auto_apos=UTC_TIMESTAMP() WHERE idcontrato=%d',[$autoId]);
+    $runAuto();$runAuto();$autoSent=sigReq($autoApi)->get_data();
+    sigCheck(count($issuedBodies)===$autoInvites+1&&!$autoSent['automatico_pendente']&&!$autoSent['automatico_erro']&&$autoSent['items'][0]['situacao']==='sent'
+        &&$autoSent['items'][0]['referencia']===$autoFailure['items'][0]['referencia'],'cron envia uma vez, recupera o protocolo e ignora documentos opcionais e não aplicáveis');
+    sigCheck(end($issuedBodies)['guardian_email']==='bolsa@example.test'&&end($issuedBodies)['mode']==='send','convite automático usa o responsável financeiro do contrato');
+    $person=$db->insert('pessoas',['nome'=>'ALUNO DOCUMENTOS ANTES DA MATRÍCULA']);
+    $beforeEnrollment=$db->insert('alunos',['ra'=>'000128','codpessoa'=>$person]);
+    $db->insert('aluno_responsaveis',['idaluno'=>$beforeEnrollment,'codpessoa_responsavel'=>$f['responsible'],'parentesco'=>'mae',
+        'responsavel_financeiro'=>1,'inicio_vigencia'=>'2000-01-01 00:00:00']);
+    foreach([$required,$mother] as $type)$approve((int)$docs->upload($beforeEnrollment,$type,['name'=>'ficcao.pdf'],$key(),true)['iddocumento']);
+    $runAuto();
+    sigCheck(count($issuedBodies)===$autoInvites+1,'aprovação antes da matrícula aguarda o contrato');
+    $lateContract=$academic->enroll(['idaluno'=>$beforeEnrollment,'idturma'=>$f['class'],'quantidade_parcelas'=>12,
+        'primeiro_vencimento'=>\EducacionalERP\Domain\Input::today(),'termo'=>'CONTRATO FICTÍCIO'],$key());
+    $runAuto();
+    sigCheck(count($issuedBodies)===$autoInvites+2&&end($issuedBodies)['student_ref']==='000128'
+        &&sigReq($root.'contratos/'.$lateContract['idcontrato'].'/assinatura')->get_data()['items'][0]['situacao']==='sent',
+        'criação do contrato recupera documentos que já estavam aprovados');
     sigCheck(!$blocked,'todo o transporte ocorreu entre as rotas locais das duas extensões');
     echo "WORDPRESS_CONTRACT_SIGNATURES_OK: $checks verificações / WordPress $wp_version / MariaDB ".$wpdb->db_version()." / Assinatura ".EduSign\VERSION."\n";
 }finally{
     wp_clear_scheduled_hook(Notifications::HOOK);
+    wp_clear_scheduled_hook(Notifications::AUTO_HOOK);
     wp_set_current_user($admin->ID);if(is_int($actor)&&$actor)wp_delete_user($actor);$wpdb->prefix=$prefix;
     foreach($saved as $name=>$value){if($value===null)delete_option($name);else update_option($name,$value,false);}
 }

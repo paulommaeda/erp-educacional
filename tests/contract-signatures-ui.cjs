@@ -9,7 +9,7 @@ function click(root, label) {
 (async () => {
     const x = await setup({contract:{responsavel:'RESPONSÁVEL TESTE',responsavel_email:'familia@example.test'}});
     const original = x.w.fetch, calls = [];
-    const settings = {base:'https://signing.example.test/wp-json/edu-sign/v1',usuario:'gestor',tem_senha:true,tem_segredo:true,retorno:'https://erp.example.test/wp-json/erp-educacional/v1/assinatura-eletronica/retorno'};
+    const settings = {base:'https://signing.example.test/wp-json/edu-sign/v1',usuario:'gestor',tem_senha:true,tem_segredo:true,retorno:'https://erp.example.test/wp-json/erp-educacional/v1/assinatura-eletronica/retorno',enviar_apos_documentos:false};
     let rows = [], signed = false;
     const row = {idenvio:4,revisao:1,situacao:'sent',uuid:'7c3fd426-269b-4b93-9513-255d55881215',referencia:'erp-teste/coligada-1/contrato-1/rev-1'};
     x.w.fetch = async (raw, options = {}) => {
@@ -21,7 +21,10 @@ function click(root, label) {
         }
         calls.push({route,body,headers:options.headers});
         let result;
-        if (route.includes('configuracao')) result = settings;
+        if (route.includes('configuracao')) {
+            if(body)settings.enviar_apos_documentos=body.enviar_apos_documentos;
+            result = settings;
+        }
         else {
             if (route.endsWith('/enviar')) rows = [row];
             if (route.endsWith('/consultar')) {signed = true;rows = [{...row,situacao:'signed',assinado_em:'2026-11-20 12:00:00',vinculado:1}];}
@@ -34,8 +37,15 @@ function click(root, label) {
     let dialog = x.d.querySelector('dialog'), form = dialog.querySelector('form');
     assert.equal(form.querySelector('[name=retorno]').value,settings.retorno);
     for(const name of ['senha','segredo'])assert.equal(form.querySelector('[name='+name+']').value,'');
+    const automatic = form.querySelector('[name=enviar_apos_documentos]');
+    assert.equal(automatic.checked,false);
+    automatic.click();
     form.requestSubmit();await wait();
     assert.equal(calls.find(c=>c.body).body.base,settings.base);
+    assert.equal(calls.find(c=>c.body).body.enviar_apos_documentos,true);
+    click(x.d,'Configurar assinatura eletrônica');await wait();
+    assert.equal(x.d.querySelector('dialog [name=enviar_apos_documentos]').checked,true);
+    x.d.querySelector('dialog').close();
     click(x.d,'Ver contrato');await wait();
     dialog = x.d.querySelector('dialog');
     assert.match(dialog.textContent,/familia@example.test/);

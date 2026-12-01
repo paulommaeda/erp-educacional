@@ -30,10 +30,13 @@ final class ContractSignatures
     public function listing(int $id):array
     {
         Access::requireManageContracts();
-        $this->contract($id);
+        $c=$this->contract($id);
         $s=Settings::read();
         $rows=$this->db->rows('SELECT '.self::PUBLIC_FIELDS.' FROM '.$this->db->table('assinatura_envios').' WHERE idcontrato=%d AND codcoligada=%d ORDER BY revisao DESC',[$id,Coligadas::current()]);
-        return ['configurado'=>$s['base']!==''&&$s['senha']!=='','items'=>$rows];
+        $automatic=$s['enviar_apos_documentos']&&$c['status']==='ativo'&&!ContractText::signed($c)
+            &&in_array($rows[0]['situacao']??null,[null,'preparado','rejeitado'],true);
+        return ['configurado'=>$s['base']!==''&&$s['senha']!=='','items'=>$rows,
+            'automatico_pendente'=>$automatic&&!empty($c['assinatura_auto_apos']),'automatico_erro'=>$automatic?$c['assinatura_auto_erro']:null];
     }
 
     /** Current request metadata for a page of contracts already scoped to the active company. */
@@ -72,49 +75,114 @@ final class ContractSignatures
             $c=$this->contract($id,true);
             if(ContractText::signed($c)||$c['status']!=='ativo')throw new RuleViolation('Selecione um contrato ativo que ainda aguarda assinatura.');
             if((int)$c['versao']!==$version)throw new RuleViolation('O contrato mudou. Reabra a ficha e confira o texto.');
-            $latest=$this->db->row('SELECT idenvio,revisao,situacao,revisao_hash FROM '.$this->db->table('assinatura_envios').' WHERE idcontrato=%d ORDER BY revisao DESC LIMIT 1 FOR UPDATE',[$id]);
+            $latest=$this->latestAttempt($id);
             if($latest&&in_array($latest['situacao'],self::OPEN,true)){
                 if($latest['revisao_hash']!==self::fingerprint($c))throw new RuleViolation('Há uma revisão anterior em andamento. Consulte ou cancele o envio antes de emitir o texto atualizado.');
                 return ['idenvio'=>(int)$latest['idenvio']];
             }
-            $settings=Settings::read();
-            if(!$settings['base']||!$settings['senha'])throw new RuleViolation('Configure a assinatura eletrônica desta coligada.');
-            $person=$this->db->get('pessoas',(int)$c['codpessoa_rf_atual']);
-            $cpf=preg_replace('/\D/','',(string)$person['cpf']);
-            if(!Cpf::valid($cpf)||!is_email($person['email']??'')||empty($person['data_nascimento']))throw new RuleViolation('Confira CPF, data de nascimento e e-mail do responsável financeiro na ficha da pessoa.');
-            $birth=Input::date($person['data_nascimento']);
-            $contracts=new Contracts($this->db,new Operations($this->db));
-            $detail=$contracts->detail($id);
-            if((string)$detail['versao']!==(string)$c['versao'])throw new RuleViolation('O contrato mudou durante a emissão. Reabra a ficha e confira o texto.');
-            $pdf=(new ContractPrint($this->db,$contracts))->download($id);
-            $bytes=base64_decode($pdf['conteudo'],true);
-            if($bytes===false||strlen($bytes)>8*1024*1024)throw new RuleViolation('O PDF original deve ter até 8 MiB.');
-            $hash=hash('sha256',$bytes);
-            $revision=(int)($latest['revisao']??0)+1;
-            $company=(int)$c['codcoligada'];
-            $ref='erp-'.substr(hash('sha256',home_url('/')),0,16).'/coligada-'.$company.'/contrato-'.$id.'/rev-'.$revision;
-            $payload=['external_ref'=>$ref,'student_ref'=>(string)$detail['ra'],'student_name'=>$detail['aluno'],'guardian_name'=>$person['nome'],
-                'guardian_email'=>$person['email'],'guardian_cpf'=>$cpf,'guardian_birth_date'=>$birth,'mode'=>'send',
-                'document'=>['title'=>'Contrato '.$c['numero'],'institution'=>$this->db->get('coligadas',$company)['nome'],'pdf_base64'=>$pdf['conteudo'],'sha256'=>$hash]];
-            $attempt=$this->db->insert('assinatura_envios',['idcontrato'=>$id,'revisao'=>$revision,'api_base'=>$settings['base'],'referencia'=>$ref,
-                'original_hash'=>$hash,'revisao_hash'=>self::fingerprint($c),'responsavel_nome'=>$person['nome'],'pedido_json'=>wp_json_encode($payload),'consultar_apos'=>gmdate('Y-m-d H:i:s',time()+300)]);
-            $this->db->audit('assinatura_envios',$attempt,'preparar_pdf',null,['idcontrato'=>$id,'referencia'=>$ref,'sha256'=>$hash],$key);
-            return ['idenvio'=>$attempt];
+            return ['idenvio'=>$this->prepareInside($c,(int)($latest['revisao']??0)+1,$key,false)];
         })));
-        $row=$this->attempt($id,(int)$prepared['idenvio']);
-        if($row['situacao']==='preparado'){
-            try{$summary=$this->lookup($row);}
-            catch(RuleViolation $e){
-                if($e->getCode()!==404)throw $e;
-                try{$summary=Client::request($row['api_base'],'/contracts','POST',$row['pedido_json']);}
-                catch(RuleViolation $creation){
-                    if(in_array($creation->getCode(),[400,413,422],true))$this->reject($row);
-                    throw $creation;
-                }
-            }
-            $this->apply($row,$summary);
-        }
+        $this->transmit($this->attempt($id,(int)$prepared['idenvio']));
         return $this->listing($id);
+    }
+
+    /** Server-side worker entry point, restricted to queued contracts with approved requirements. */
+    public function sendWhenDocumentsApproved(int $id):void
+    {
+        $attempt=ContractTextLock::run($this->db,fn()=>$this->db->atomic(function()use($id){
+            $initial=$this->db->get('contratos',$id);
+            $enrollment=$this->db->get('matriculas',(int)$initial['idmatricula']);
+            $studentId=(int)$enrollment['idaluno'];
+            $this->db->get('alunos',$studentId,true);
+            $c=$this->db->get('contratos',$id,true);
+            if((int)$c['codcoligada']!==Coligadas::current()||empty($c['assinatura_auto_apos'])||!Settings::read()['enviar_apos_documentos']
+                ||$c['status']!=='ativo'||!empty($c['excluido_em'])||ContractText::signed($c))return null;
+            if((new AutomaticSignatures($this->db))->currentContract($studentId)!==$id)return null;
+            $latest=$this->latestAttempt($id);
+            if($latest&&($latest['situacao']!=='preparado'||!(int)$latest['automatico']))return null;
+            $checklist=new DocumentChecklist($this->db);
+            $student=$checklist->activeStudent($studentId);
+            if(!$student||(int)$student['codcoligada']!==Coligadas::current()||!$checklist->requiredApproved($student))return null;
+            $this->validateAutomaticRecipient($c,$studentId);
+            if(trim((string)$c['termo_snapshot'])===''||$c['termo_snapshot']==='Contrato registrado pela secretaria.')
+                throw new RuleViolation('Preencha o texto do contrato ou vincule um modelo para enviar a assinatura.');
+            if($latest){
+                if($latest['revisao_hash']!==self::fingerprint($c))
+                    throw new RuleViolation('O contrato mudou desde a preparação. Confira ou cancele o protocolo de assinatura antes de enviar.');
+                return (int)$latest['idenvio'];
+            }
+            return $this->prepareInside($c,1,hash('sha256','assinatura-documentos:'.Coligadas::current().':'.$id),true);
+        }));
+        if($attempt!==null)$this->transmit($this->db->get('assinatura_envios',$attempt),true);
+    }
+
+    private function validateAutomaticRecipient(array $contract,int $student):void
+    {
+        $links=$this->db->table('aluno_responsaveis');$people=$this->db->table('pessoas');
+        $rows=$this->db->rows("SELECT v.codpessoa_responsavel FROM $links v JOIN $people p ON p.codpessoa=v.codpessoa_responsavel
+            WHERE v.codcoligada=%d AND v.idaluno=%d AND v.responsavel_financeiro=1 AND p.ativo=1
+            AND v.inicio_vigencia<=UTC_TIMESTAMP() AND v.fim_vigencia IS NULL LIMIT 2",
+            [Coligadas::current(),$student]);
+        if(count($rows)!==1||(int)$rows[0]['codpessoa_responsavel']!==(int)$contract['codpessoa_rf_atual'])
+            throw new RuleViolation('Confira se o responsável financeiro do contrato corresponde ao vínculo vigente do aluno.');
+    }
+
+    private function latestAttempt(int $id):?array
+    {
+        return $this->db->row('SELECT idenvio,revisao,situacao,revisao_hash,automatico FROM '.$this->db->table('assinatura_envios').'
+            WHERE idcontrato=%d ORDER BY revisao DESC LIMIT 1 FOR UPDATE',[$id]);
+    }
+
+    private function prepareInside(array $c,int $revision,string $key,bool $automatic):int
+    {
+        $id=(int)$c['idcontrato'];$company=(int)$c['codcoligada'];
+        $settings=Settings::read();
+        if(!$settings['base']||!$settings['senha'])throw new RuleViolation('Configure a assinatura eletrônica desta coligada.');
+        $person=$this->db->get('pessoas',(int)$c['codpessoa_rf_atual']);
+        $cpf=preg_replace('/\D/','',(string)$person['cpf']);
+        if(!Cpf::valid($cpf)||!is_email($person['email']??'')||empty($person['data_nascimento']))throw new RuleViolation('Confira CPF, data de nascimento e e-mail do responsável financeiro na ficha da pessoa.');
+        $birth=Input::date($person['data_nascimento']);
+        $contracts=new Contracts($this->db,new Operations($this->db));
+        $detail=$contracts->detailForSignature($id);
+        if((string)$detail['versao']!==(string)$c['versao'])throw new RuleViolation('O contrato mudou durante a emissão. Reabra a ficha e confira o texto.');
+        $pdf=(new ContractPrint($this->db,$contracts))->render($detail);
+        $bytes=base64_decode($pdf['conteudo'],true);
+        if($bytes===false||strlen($bytes)>8*1024*1024)throw new RuleViolation('O PDF original deve ter até 8 MiB.');
+        $hash=hash('sha256',$bytes);
+        $ref='erp-'.substr(hash('sha256',home_url('/')),0,16).'/coligada-'.$company.'/contrato-'.$id.'/rev-'.$revision;
+        $payload=['external_ref'=>$ref,'student_ref'=>(string)$detail['ra'],'student_name'=>$detail['aluno'],'guardian_name'=>$person['nome'],
+            'guardian_email'=>$person['email'],'guardian_cpf'=>$cpf,'guardian_birth_date'=>$birth,'mode'=>'send',
+            'document'=>['title'=>'Contrato '.$c['numero'],'institution'=>$this->db->get('coligadas',$company)['nome'],'pdf_base64'=>$pdf['conteudo'],'sha256'=>$hash]];
+        $attempt=$this->db->insert('assinatura_envios',['idcontrato'=>$id,'revisao'=>$revision,'api_base'=>$settings['base'],'referencia'=>$ref,
+            'original_hash'=>$hash,'revisao_hash'=>self::fingerprint($c),'responsavel_nome'=>$person['nome'],'pedido_json'=>wp_json_encode($payload),
+            'automatico'=>(int)$automatic,'consultar_apos'=>gmdate('Y-m-d H:i:s',time()+300)]);
+        $this->db->audit('assinatura_envios',$attempt,$automatic?'preparar_pdf_automatico':'preparar_pdf',null,['idcontrato'=>$id,'referencia'=>$ref,'sha256'=>$hash],$key);
+        return $attempt;
+    }
+
+    private function transmit(array $row,bool $automatic=false):void
+    {
+        if($row['situacao']!=='preparado')return;
+        try{$summary=$this->lookup($row);}
+        catch(RuleViolation $e){
+            if($e->getCode()!==404)throw $e;
+            if($automatic){
+                $c=$this->contract((int)$row['idcontrato']);
+                if(ContractText::signed($c)||$c['status']!=='ativo'||!Settings::read()['enviar_apos_documentos'])return;
+                $person=$this->db->get('pessoas',(int)$c['codpessoa_rf_atual']);
+                $payload=json_decode($row['pedido_json'],true,512,JSON_THROW_ON_ERROR);
+                if($row['revisao_hash']!==self::fingerprint($c)||!(int)$person['ativo']
+                    ||$payload['guardian_email']!==$person['email']||$payload['guardian_cpf']!==preg_replace('/\D/','',(string)$person['cpf'])
+                    ||$payload['guardian_birth_date']!==$person['data_nascimento']||$payload['guardian_name']!==$person['nome'])
+                    throw new RuleViolation('O contrato ou os dados do responsável mudaram. Confira ou cancele o protocolo antes de enviar.');
+            }
+            try{$summary=Client::request($row['api_base'],'/contracts','POST',$row['pedido_json']);}
+            catch(RuleViolation $creation){
+                if(in_array($creation->getCode(),[400,413,422],true))$this->reject($row);
+                throw $creation;
+            }
+        }
+        $this->apply($row,$summary);
     }
 
     private function reject(array $row):void

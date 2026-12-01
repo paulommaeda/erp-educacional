@@ -83,6 +83,7 @@ final class AcademicService
         $result=['idcontrato'=>(string)$contract,'quantidade_parcelas'=>$count,'valor_anuidade'=>Money::format($original),'parcelas_geradas'=>!$defer];
         $this->db->audit('contratos',$contract,'criar',null,$this->db->get('contratos',$contract),$key);
         if(!$defer)$this->generateInside($contract,$key);
+        (new AutomaticSignatures($this->db))->enqueue($contract);
         return $result;
     }
     public function planForClass(int $classId,bool $lock=false):array

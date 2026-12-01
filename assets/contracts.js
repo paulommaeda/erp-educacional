@@ -410,8 +410,11 @@
       if(config.tem_senha)password.input.placeholder='Preenchida. Deixe em branco para manter.';
       if(config.tem_segredo)secret.input.placeholder='Preenchido. Deixe em branco para manter.';
       const callback=field('retorno','URL de retorno do ERP',config.retorno,'text',false);callback.input.readOnly=true;
-      form.append(base.node,user.node,password.node,secret.node,callback.node,h('p','No site de assinaturas, cadastre esta URL e o mesmo segredo em Contratos educacionais → Configurações → Retorno ao ERP Educacional.'));
-      m.content.append(form);bind(m,form,'assinatura-eletronica/configuracao',()=>({base:base.input.value,usuario:user.input.value,senha:password.input.value,segredo:secret.input.value}),async()=>{notice.textContent='Integração de assinatura salva para esta coligada.';});
+      const automaticLabel=h('label',undefined,'erp-contract-selection'),automatic=h('input');
+      automatic.type='checkbox';automatic.name='enviar_apos_documentos';automatic.checked=!!config.enviar_apos_documentos;
+      automaticLabel.append(automatic,h('span','Enviar automaticamente após a aprovação de todos os documentos obrigatórios'));
+      form.append(base.node,user.node,password.node,secret.node,callback.node,h('p','No site de assinaturas, cadastre esta URL e o mesmo segredo em Contratos educacionais → Configurações → Retorno ao ERP Educacional.'),automaticLabel);
+      m.content.append(form);bind(m,form,'assinatura-eletronica/configuracao',()=>({base:base.input.value,usuario:user.input.value,senha:password.input.value,segredo:secret.input.value,enviar_apos_documentos:automatic.checked}),async()=>{notice.textContent='Integração de assinatura salva para esta coligada.';});
     }catch(error){m.status.textContent=error.message;}
   }
   async function signaturePanel(c,m){
@@ -433,6 +436,8 @@
     function paint(data){
       body.replaceChildren();
       const rows=data.items||[],latest=rows[0];
+      if(data.automatico_erro)body.append(h('p','Envio automático pendente de correção. '+data.automatico_erro));
+      else if(data.automatico_pendente)body.append(h('p','O ERP está verificando os documentos para o envio automático.'));
       if(!data.configurado&&!rows.length){body.append(h('p','A integração de assinatura ainda precisa ser configurada para esta coligada.'));return;}
       const open=latest&&pendingSignature.has(latest.situacao);
       if(data.configurado&&!c.assinado_em&&c.status==='ativo'&&(!open||latest.situacao==='preparado')){

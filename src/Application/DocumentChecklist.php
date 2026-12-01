@@ -71,6 +71,25 @@ final class DocumentChecklist
         }
         return $pending;
     }
+
+    public function requiredApproved(array $student):bool
+    {
+        $id=(int)$student['idaluno'];$company=(int)$student['codcoligada'];
+        $types=$this->db->table('tipos_documento_aluno');$docs=$this->db->table('aluno_documentos');
+        $rows=$this->db->rows("SELECT t.condicao,d.status FROM $types t
+            LEFT JOIN $docs d ON d.iddocumento=(SELECT MAX(lastdoc.iddocumento) FROM $docs lastdoc
+                WHERE lastdoc.idaluno=%d AND lastdoc.idtipo_documento=t.idtipo_documento)
+            WHERE t.codcoligada=%d AND t.ativo=1 AND t.obrigatorio=1",[$id,$company]);
+        $conditions=$this->conditions($id,$company,$student['tipo_aluno']);
+        $hasRequired=false;
+        foreach($rows as $row){
+            if(!($conditions[$row['condicao']]??false))continue;
+            if($row['status']!=='aprovado')return false;
+            $hasRequired=true;
+        }
+        return $hasRequired;
+    }
+
     public function guardians(int $student,string $scope='ambos'):array
     {
         $a=$this->activeStudent($student);if(!$a)return [];
