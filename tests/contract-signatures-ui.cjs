@@ -10,7 +10,7 @@ function click(root, label) {
     const x = await setup({contract:{responsavel:'RESPONSÁVEL TESTE',responsavel_email:'familia@example.test'}});
     const original = x.w.fetch, calls = [];
     const settings = {base:'https://signing.example.test/wp-json/edu-sign/v1',usuario:'gestor',tem_senha:true,tem_segredo:true,retorno:'https://erp.example.test/wp-json/erp-educacional/v1/assinatura-eletronica/retorno',enviar_apos_documentos:false};
-    let rows = [], signed = false;
+    let rows = [], signed = false, batched = false;
     const row = {idenvio:4,revisao:1,situacao:'sent',uuid:'7c3fd426-269b-4b93-9513-255d55881215',referencia:'erp-teste/coligada-1/contrato-1/rev-1'};
     x.w.fetch = async (raw, options = {}) => {
         const route = new URL(raw).pathname.replace('/api/',''), body = options.body && JSON.parse(options.body);
@@ -21,7 +21,10 @@ function click(root, label) {
         }
         calls.push({route,body,headers:options.headers});
         let result;
-        if (route.includes('configuracao')) {
+        if (route.endsWith('/documentos-aprovados')) {
+            if(body){batched=true;result={enfileirados:1,fora_da_fila:0};}
+            else result={items:batched?[]:[{idcontrato:'44',aluno:'ALUNO PRÉVIO',ra:'000020',numero:'000020-2027',periodo:'2027',turma:'TURMA A'}],proximo:null};
+        }else if (route.includes('configuracao')) {
             if(body)settings.enviar_apos_documentos=body.enviar_apos_documentos;
             result = settings;
         }
@@ -46,6 +49,17 @@ function click(root, label) {
     click(x.d,'Configurar assinatura eletrônica');await wait();
     assert.equal(x.d.querySelector('dialog [name=enviar_apos_documentos]').checked,true);
     x.d.querySelector('dialog').close();
+    click(x.d,'Documentos já aprovados');await wait();
+    dialog=x.d.querySelector('dialog');
+    assert.match(dialog.textContent,/ALUNO PRÉVIO/);
+    const selected=dialog.querySelector('input[value="44"]');
+    assert.ok(selected.checked);
+    selected.click();
+    assert.ok([...dialog.querySelectorAll('button')].find(b=>b.textContent==='Enfileirar selecionados').disabled);
+    selected.click();click(dialog,'Enfileirar selecionados');await wait();
+    assert.deepEqual(calls.find(c=>c.route.endsWith('/documentos-aprovados')&&c.body).body,{contratos:['44']});
+    assert.match(dialog.textContent,/1 contrato\(s\) incluído\(s\) na fila/);
+    dialog.close();
     click(x.d,'Ver contrato');await wait();
     dialog = x.d.querySelector('dialog');
     assert.match(dialog.textContent,/familia@example.test/);

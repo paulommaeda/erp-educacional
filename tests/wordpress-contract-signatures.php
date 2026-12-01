@@ -210,6 +210,33 @@ try{
     sigCheck(count($issuedBodies)===$autoInvites+2&&end($issuedBodies)['student_ref']==='000128'
         &&sigReq($root.'contratos/'.$lateContract['idcontrato'].'/assinatura')->get_data()['items'][0]['situacao']==='sent',
         'criação do contrato recupera documentos que já estavam aprovados');
+    $approvedPath=$root.'assinatura-eletronica/documentos-aprovados';
+    sigReq($config,'POST',['base'=>$base,'usuario'=>$user,'enviar_apos_documentos'=>false]);
+    sigCheck(sigReq($approvedPath)->get_status()===422,'lote exige automação ativa nesta coligada');
+    $retro=$make('000129');$incomplete=$make('000130');$reviewed=$make('000131');
+    foreach([$retro,$incomplete,$reviewed] as $candidate){
+        $candidateStudent=(int)$db->get('matriculas',(int)$candidate['idmatricula'])['idaluno'];
+        $approve((int)$docs->upload($candidateStudent,$required,['name'=>'ficcao.pdf'],$key(),true)['iddocumento']);
+        $document=(int)$docs->upload($candidateStudent,$mother,['name'=>'ficcao.pdf'],$key(),true)['iddocumento'];
+        if($candidate!==$incomplete)$approve($document);
+    }
+    $beforeBatch=count($issuedBodies);
+    sigReq($config,'POST',['base'=>$base,'usuario'=>$user,'enviar_apos_documentos'=>true]);
+    $preview=sigPass(sigReq($approvedPath),'prévia identifica contratos anteriores');
+    sigCheck(array_column($preview['items'],'ra')===['000129','000131']&&count($issuedBodies)===$beforeBatch,
+        'consulta ignora casos incompletos e contratos já enviados sem solicitar convites');
+    wp_set_current_user(0);
+    sigCheck(sigReq($approvedPath)->get_status()===401,'prévia retroativa requer acesso administrativo');
+    wp_set_current_user($admin->ID);
+    $db->update('contratos',(int)$reviewed['idcontrato'],['status'=>'cancelado']);
+    $batch=['contratos'=>[$retro['idcontrato'],$incomplete['idcontrato'],$reviewed['idcontrato']]];
+    $result=sigPass(sigReq($approvedPath,'POST',$batch),'enfileiramento revalida os contratos');
+    sigCheck($result===['enfileirados'=>1,'fora_da_fila'=>2]&&count($issuedBodies)===$beforeBatch,
+        'apenas contrato ainda elegível entra na fila e o pedido não chama o provedor');
+    sigCheck(sigReq($approvedPath,'POST',$batch)->get_data()===['enfileirados'=>0,'fora_da_fila'=>3],'novo pedido não duplica fila já existente');
+    $runAuto();$runAuto();
+    sigCheck(count($issuedBodies)===$beforeBatch+1&&end($issuedBodies)['student_ref']==='000129'
+        &&sigReq($approvedPath)->get_data()['items']===[],'cron envia uma única vez ao responsável do contrato histórico');
     sigCheck(!$blocked,'todo o transporte ocorreu entre as rotas locais das duas extensões');
     echo "WORDPRESS_CONTRACT_SIGNATURES_OK: $checks verificações / WordPress $wp_version / MariaDB ".$wpdb->db_version()." / Assinatura ".EduSign\VERSION."\n";
 }finally{
