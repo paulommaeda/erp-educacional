@@ -2,11 +2,18 @@ const {JSDOM,VirtualConsole}=require('jsdom'),fs=require('fs'),path=require('pat
 (async()=>{
 const dom=new JSDOM('<div class="journey-app ederp"><header></header><main data-journey-view="inicio"></main><nav class="journey-bottom"></nav><dialog class="journey-drawer"><button data-close-menu>Fechar</button></dialog></div>',{runScripts:'dangerously',url:'https://example.test/portal',virtualConsole:new VirtualConsole()}),w=dom.window,d=w.document,calls=[];let documentState=null,reason='',requestStatus='pendente';
 w.EDERP={root:'https://example.test/api/',assets:'https://example.test/assets/',nonce:'nonce',period:1};w.JOURNEY={view:'inicio',url:'https://example.test/portal',logout:'https://example.test/logout',name:'MARIA TESTE',menus:{inicio:'Início',perfil:'Meu perfil'}};w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
-const contact={idaluno:1,nome:'ALUNO TESTE',ra:'123',versao:'1',contato:{email:'aluno@example.test',telefone:'41999999999',pais:'BR',estado:'PR',cidade:'CURITIBA'}},row=()=>({iddocumento:5,idaluno:1,idtipo_documento:3,status:documentState,arquivo_nome:'certidao.pdf',versao:'1',motivo:reason,aluno:'ALUNO TESTE',ra:'123',tipo_documento:'Certidão de nascimento'});
+const contact={idaluno:1,nome:'ALUNO TESTE',ra:'123',versao:'1',foto_url:'https://example.test/foto.jpg',contato:{email:'aluno@example.test',telefone:'41999999999',pais:'BR',estado:'PR',cidade:'CURITIBA'}},row=()=>({iddocumento:5,idaluno:1,idtipo_documento:3,status:documentState,arquivo_nome:'certidao.pdf',versao:'1',motivo:reason,aluno:'ALUNO TESTE',ra:'123',tipo_documento:'Certidão de nascimento'});
 w.fetch=async(raw,opt={})=>{const url=new URL(raw),route=url.pathname.slice(5),body=opt.body instanceof w.FormData?opt.body:opt.body&&JSON.parse(opt.body);calls.push({route,body,headers:opt.headers});let data;
 if(url.pathname.endsWith('/paises.json'))data={BR:'Brasil',US:'Estados Unidos'};else if(url.pathname.endsWith('/brasil.json'))data={PR:{nome:'Paraná',cidades:[{nome:'Curitiba'}]}};
 else if(route.startsWith('painel'))data={cards:[],alunos:[{idaluno:1,nome:'ALUNO TESTE',ra:'123',pode_editar_contato:true,foto_url:'https://example.test/foto.jpg',academico_atual:[{periodo:'2026',turmas:['5 ANO A']}]},{idaluno:2,nome:'ALUNA SEM FOTO',ra:'124',pode_editar_contato:false,academico_atual:[{periodo:'2026',turmas:[]}]},{idaluno:3,nome:'ALUNO SEM PERIODO',ra:'125',pode_editar_contato:false,academico_atual:[]}]};
-else if(route==='familia/alunos/1/contato'){data=body?{salvo:true,versao:'2'}:contact;}
+else if(route==='familia/alunos/1/contato'){
+ if(body){contact.versao=String(Number(contact.versao)+1);data={salvo:true,versao:contact.versao};}
+ else data={...contact};
+}
+else if(route==='familia/alunos/1/foto'){
+ contact.versao=String(Number(contact.versao)+1);contact.foto_url='https://example.test/foto-nova.jpg';
+ data={foto_url:contact.foto_url,versao:contact.versao};
+}
 else if(route==='familia/alunos/1/documentos')data=[{idaluno:1,idtipo_documento:3,nome:'Certidão de nascimento',orientacoes:'Envie o documento legível.',ativo:true,obrigatorio:true,colegio:'Colégio',pode_enviar:!documentState||documentState==='rejeitado',documento:documentState?row():null}];
 else if(route==='familia/alunos/1/documentos/3'){documentState='pendente';data={status:'pendente',iddocumento:5};}
 else if(route==='documentos-alunos/5/conferir'){documentState=body.status;reason=body.motivo||'';data={status:documentState};}
@@ -17,6 +24,20 @@ return {ok:true,json:async()=>data};};
 for(const f of ['modals.js','family-students.js','portal.js'])w.eval(fs.readFileSync(path.join(__dirname,'../assets',f),'utf8'));await wait();
 const cards=d.querySelectorAll('.journey-family-card .journey-student-row');assert.equal(cards.length,3);assert.equal(cards[0].querySelector('img').getAttribute('src'),'https://example.test/foto.jpg');assert.match(cards[0].textContent,/RA 123/);assert.match(cards[0].textContent,/Turma atual5 ANO A/);assert.match(cards[0].textContent,/Período letivo2026/);assert.equal(cards[1].querySelector('.erp-family-photo').textContent,'AF');assert.equal(cards[1].querySelector('button'),null);assert.match(cards[1].textContent,/Sem turma no período vigente/);assert.match(cards[2].textContent,/Período não configurado/);cards[0].querySelector('img').dispatchEvent(new w.Event('error'));assert.equal(cards[0].querySelector('img'),null);assert.equal(cards[0].querySelector('.erp-family-photo').textContent,'AT');
 const name=d.querySelector('.erp-family-student-link');assert.equal(name.textContent,'ALUNO TESTE');assert.equal(name.getAttribute('aria-haspopup'),'dialog');name.click();await wait();let modal=d.querySelector('.erp-family-dialog[open]'),form=modal.querySelector('form');assert.ok(form);assert.equal(form.querySelector('[name=nome]'),null);assert.equal(form.querySelector('[name=cpf]'),null);form.querySelector('[name=email]').value='novo@example.test';form.querySelector('[name=rua]').value='RUA NOVA';form.requestSubmit();await wait();const posted=calls.find(c=>c.route==='familia/alunos/1/contato'&&c.body);assert.equal(posted.body.versao,'1');assert.equal(posted.body.email,'novo@example.test');assert.equal(posted.body.estado,'PR');assert.equal(posted.body.cidade,'CURITIBA');assert.match(modal.textContent,/Salvo com sucesso/);
+assert.equal(modal.querySelector('.erp-family-identity img').src,'https://example.test/foto.jpg');
+[...modal.querySelectorAll('nav button')].find(b=>b.textContent==='Alterar foto').click();await wait();
+const photoInput=modal.querySelector('[name=foto]');
+assert.equal(photoInput.accept,'image/jpeg,image/png,image/webp');
+Object.defineProperty(photoInput,'files',{value:[new w.File(['PHOTO'],'foto.png',{type:'image/png'})]});
+photoInput.form.noValidate=true;photoInput.form.reportValidity=()=>true;photoInput.form.requestSubmit();await wait();
+const photoPost=calls.find(c=>c.route==='familia/alunos/1/foto'&&c.body);
+assert.equal(photoPost.body.get('versao'),'2');
+assert.equal(photoPost.body.get('foto').name,'foto.png');
+assert.equal(photoPost.headers['X-WP-Nonce'],'nonce');
+assert.match(modal.textContent,/Foto do aluno atualizada/);
+assert.equal(modal.querySelector('.erp-family-identity img').src,'https://example.test/foto-nova.jpg');
+assert.equal(cards[0].querySelector('img').src,'https://example.test/foto-nova.jpg');
+assert.equal(cards[1].querySelector('img'),null);
 [...modal.querySelectorAll('nav button')].find(b=>b.textContent==='Documentos do aluno').click();await wait();assert.match(modal.textContent,/Certidão de nascimento/);let input=modal.querySelector('[type=file]');assert.ok(input);Object.defineProperty(input,'files',{value:[new w.File(['PDF'],'certidao.pdf',{type:'application/pdf'})]});form=input.form;form.noValidate=true;form.reportValidity=()=>true;form.requestSubmit();await wait();assert.match(modal.textContent,/Aguardando conferência/);assert.equal(modal.querySelector('[type=file]'),null);const upload=calls.find(c=>c.route.endsWith('/documentos/3')&&c.body);assert.ok(upload.body instanceof w.FormData);assert.equal(upload.headers['X-WP-Nonce'],'nonce');modal.querySelector('.erp-modal-header button').click();
 const staff=d.createElement('section');d.querySelector('.journey-app').append(staff);await w.EDERPFamily.queue(staff);[...staff.querySelectorAll('button')].find(b=>b.textContent==='Conferir documento').click();modal=d.querySelector('.erp-family-dialog[open]');form=modal.querySelector('form');const decision=form.querySelector('[name=status]');decision.value='rejeitado';decision.dispatchEvent(new w.Event('change'));assert.equal(form.querySelector('[name=motivo]').required,true);form.querySelector('[name=motivo]').value='Imagem ilegível';form.requestSubmit();await wait();assert.equal(d.querySelector('.erp-family-dialog[open]'),null);assert.equal(documentState,'rejeitado');
 name.click();await wait();modal=d.querySelector('.erp-family-dialog[open]');[...modal.querySelectorAll('nav button')].find(b=>b.textContent==='Documentos do aluno').click();await wait();assert.match(modal.textContent,/Imagem ilegível/);assert.ok(modal.querySelector('[type=file]'));modal.querySelector('.erp-modal-header button').click();

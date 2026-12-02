@@ -112,6 +112,7 @@ final class Controller
         $family=new \EducacionalERP\Application\FamilyStudents($this->db);$documents=new \EducacionalERP\Application\StudentDocuments($this->db,$this->documentFiles);
         $this->route('/familia/alunos/'.$id.'/contato','GET',fn()=>true,fn($r)=>$family->detail((int)$r['id']));
         $this->route('/familia/alunos/'.$id.'/contato','POST',fn()=>true,fn($r)=>$family->update((int)$r['id'],$this->payload($r),$this->key($r)));
+        $this->route('/familia/alunos/'.$id.'/foto','POST',fn()=>true,fn($r)=>$family->savePhoto((int)$r['id'],$this->familyPhotoBytes($r),$r->get_body_params()['versao']??null,$this->key($r)));
         $this->route('/familia/alunos/'.$id.'/documentos','GET',fn()=>true,fn($r)=>$documents->listing((int)$r['id']));
         $this->route('/familia/documentos/avisos','GET',fn()=>true,fn()=>(new \EducacionalERP\Application\DocumentChecklist($this->db))->homeAlerts());
         $this->route('/familia/alunos/'.$id.'/documentos/(?P<tipo>[1-9][0-9]{0,17})','POST',fn()=>true,fn($r)=>$documents->upload((int)$r['id'],(int)$r['tipo'],$r->get_file_params()['documento']??[],$this->key($r)));
@@ -382,6 +383,17 @@ final class Controller
         }
         $students=(new \EducacionalERP\Application\FamilyOverview($this->db))->decorate($this->access->students());
         return ['cards'=>$cards,'alunos'=>$students,'avisos_documentos'=>(new \EducacionalERP\Application\DocumentChecklist($this->db))->homeAlerts(),'documentos_em_analise'=>\EducacionalERP\Application\StudentDocuments::canReview()?(int)$this->db->row('SELECT COUNT(*) AS n FROM '.$this->db->table('aluno_documentos')." WHERE codcoligada=%d AND status='pendente'",[\EducacionalERP\Application\Coligadas::current()])['n']:0];
+    }
+    private function familyPhotoBytes(\WP_REST_Request $r):string
+    {
+        $file=$r->get_file_params()['foto']??[];
+        $path=$file['tmp_name']??null;
+        $limit=\EducacionalERP\Application\FamilyStudents::PHOTO_LIMIT;
+        if(($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_string($path)||!is_uploaded_file($path)||(int)($file['size']??0)>$limit)
+            throw new RuleViolation('Envie uma imagem JPG, PNG ou WebP de até 5 MB.');
+        $bytes=file_get_contents($path,false,null,0,$limit+1);
+        if($bytes===false)throw new RuleViolation('Não foi possível ler a foto enviada.');
+        return $bytes;
     }
     private function uploadPhoto(\WP_REST_Request $r):array
     {
