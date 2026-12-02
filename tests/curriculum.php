@@ -9,4 +9,37 @@ $period2=$cat->create('periodos_letivos',['codigo'=>'2027','descricao'=>'Próxim
 $u=$db->row('SELECT wp_user_id FROM '.$db->table('pessoa_usuarios').' WHERE codpessoa=%d',[(int)$p2['id']]);ok(in_array('erp_professor',get_userdata((int)$u['wp_user_id'])->roles,true),'teacher role assigned to existing WP user');wp_set_current_user((int)$u['wp_user_id']);no(fn()=>$c->save('disciplinas',['codigo'=>'BAD'],k()),'teacher cannot change academic registrations');wp_set_current_user(1);$class2=$cat->create('turmas',['codperiodo'=>$period,'idcurso'=>$course,'idturno'=>$shift,'codigo'=>'1B','nome'=>'Outra turma','capacidade'=>10],k())['id'];$c->save('turma_grades',['idturma'=>$class2,'idgrade'=>$g2['idgrade']],k());ok(count($c->listing()['turma_grades'])===2,'same course and period supports distinct class grades');$course2=$cat->create('cursos',['codigo'=>'EF2','nome'=>'Outro curso'],k())['id'];$other=$c->save('grades_curriculares',['codigo'=>'OUTRA','nome'=>'Outro curso','idcurso'=>$course2],k());no(fn()=>$c->save('turma_grades',array_merge($tg,['idgrade'=>$other['idgrade']]),k()),'cross-course class grade blocked');
 no(fn()=>$c->save('professor_valores_hora',['idprofessor'=>$teacher2['idprofessor'],'iddisciplina'=>$disc['iddisciplina'],'codperiodo'=>$period2,'valor_hora'=>'80'],k()),'qualification in another period cannot authorize rate');
 $free=$c->save('professor_disciplinas',['idprofessor'=>$teacher2['idprofessor'],'iddisciplina'=>$disc['iddisciplina'],'codperiodo'=>$period2],k());$c->remove('professor_disciplinas',(int)$free['idvinculo'],['versao'=>$free['versao']],k());ok((bool)$db->get('professor_disciplinas',(int)$td['idvinculo']),'removing unused qualification in another period preserves original period');
+$subjectView=$c->withSubjects([$enrolled]);
+ok($subjectView[0]['disciplinas']===[$disc['nome']],'aluno matriculado antes da grade recebe a disciplina automaticamente');
+$cancelled=$c->withSubjects([array_replace($enrolled,['status'=>'cancelada'])]);
+ok(!isset($cancelled[0]['disciplinas']),'matrícula cancelada não herda disciplinas ativas');
+$class3=$cat->create('turmas',['codperiodo'=>$period,'idcurso'=>$course,'idturno'=>$shift,'codigo'=>'1C','nome'=>'Turma C','capacidade'=>10],k())['id'];
+$row2=$db->row('SELECT * FROM '.$db->table('turma_grades').' WHERE idturma=%d',[(int)$class2]);
+$batch=['idgrade'=>$grade['idgrade'],'turmas'=>[
+    ['idturma'=>$class2,'idvinculo'=>$row2['idvinculo'],'versao'=>$row2['versao']],['idturma'=>$class3]
+]];
+$batchKey=k();
+$result=$c->applyClassGrade($batch,$batchKey);
+ok($result===['incluidas'=>1,'atualizadas'=>1,'mantidas'=>0]&&$c->applyClassGrade($batch,$batchKey)===$result,'lote vincula e troca a grade com repetição idempotente');
+no(fn()=>$c->applyClassGrade($batch,k()),'lote desatualizado é recusado');
+$schedule=new EducacionalERP\Application\ClassSchedule($db);
+$scheduleData=$schedule->read((int)$class3);
+$slot=['dia_semana'=>1,'inicio'=>'08:00','fim'=>'08:50','iddisciplina'=>$disc['iddisciplina']];
+$savedSchedule=$schedule->save((int)$class3,$scheduleData+['aulas'=>[]],k());
+$payload=array_replace($scheduleData,['versao'=>$savedSchedule['versao'],'aulas'=>[$slot,array_replace($slot,['dia_semana'=>2])]]);
+$scheduleKey=k();
+$saved=$schedule->save((int)$class3,$payload,$scheduleKey);
+ok(count($schedule->read((int)$class3)['aulas'])===2&&$schedule->save((int)$class3,$payload,$scheduleKey)===$saved,'horário persiste e aceita o mesmo horário em dias diferentes');
+$versioned=['idvinculo'=>$scheduleData['idvinculo'],'versao'=>$saved['versao']];
+no(fn()=>$schedule->save((int)$class3,$versioned+['aulas'=>[$slot,array_replace($slot,['inicio'=>'08:30'])]],k()),'aulas sobrepostas no mesmo dia são recusadas');
+$stray=$c->save('disciplinas',['codigo'=>'HIS','nome'=>'História','idtipo_disciplina'=>$type['idtipo_disciplina']],k());
+no(fn()=>$schedule->save((int)$class3,$versioned+['aulas'=>[array_replace($slot,['iddisciplina'=>$stray['iddisciplina']])]],k()),'horário rejeita disciplina fora da grade');
+$beforeRollback=$db->row('SELECT * FROM '.$db->table('turma_grades').' WHERE idturma=%d',[(int)$class2]);
+no(fn()=>$c->applyClassGrade(['idgrade'=>$g2['idgrade'],'turmas'=>[
+    ['idturma'=>$class2,'idvinculo'=>$beforeRollback['idvinculo'],'versao'=>$beforeRollback['versao']],['idturma'=>$class3]+$versioned
+]],k()),'lote não remove disciplina em uso no horário');
+ok($db->get('turma_grades',(int)$beforeRollback['idvinculo'])===$beforeRollback,'falha em uma turma desfaz as alterações das anteriores');
+no(fn()=>$c->remove('turma_grades',(int)$scheduleData['idvinculo'],$versioned,k()),'vínculo da turma com aulas não pode ser excluído');
+$schedule->save((int)$class3,$versioned+['aulas'=>[]],k());
+ok($schedule->read((int)$class3)['aulas']===[],'é possível limpar o horário');
 echo "CURRICULUM_OK\n";

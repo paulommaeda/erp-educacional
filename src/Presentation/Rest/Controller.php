@@ -175,6 +175,10 @@ final class Controller
         $this->route('/api-pessoas/requerimentos/'.$id.'/confirmar','POST',$review,fn($r)=>$external->confirm((int)$r['id'],$this->payload($r),$this->key($r)));
         $curriculum=new \EducacionalERP\Application\Curriculum($this->db);
         $this->route('/curriculo','GET',fn()=>Access::isAdmin()||current_user_can('erp_gerenciar_academico'),fn()=>$curriculum->listing());
+        $this->route('/curriculo/turma_grades/lote','POST',fn()=>Access::isAdmin(),fn($r)=>$curriculum->applyClassGrade($this->payload($r),$this->key($r)));
+        $schedule=new \EducacionalERP\Application\ClassSchedule($this->db);
+        $this->route('/curriculo/turmas/'.$id.'/horario','GET',fn()=>Access::isAdmin()||current_user_can('erp_gerenciar_academico'),fn($r)=>$schedule->read((int)$r['id']));
+        $this->route('/curriculo/turmas/'.$id.'/horario','POST',fn()=>Access::isAdmin(),fn($r)=>$schedule->save((int)$r['id'],$this->payload($r),$this->key($r)));
         $this->route('/curriculo/(?P<tipo>subtipos_disciplina|disciplinas|grades_curriculares|grade_disciplinas|turma_grades|professores|professor_disciplinas|professor_turmas|professor_valores_hora)','POST',fn()=>Access::isAdmin(),fn($r)=>$curriculum->save($r['tipo'],$this->payload($r),$this->key($r)));
         $this->route('/curriculo/(?P<tipo>subtipos_disciplina|disciplinas|grades_curriculares|grade_disciplinas|turma_grades|professores|professor_disciplinas|professor_turmas|professor_valores_hora)/'.$id.'/excluir','POST',fn()=>Access::isAdmin(),fn($r)=>$curriculum->remove($r['tipo'],(int)$r['id'],$this->payload($r),$this->key($r)));
         $extra=new \EducacionalERP\Application\AdditionalFields($this->db);
@@ -514,7 +518,8 @@ final class Controller
         foreach($ids as $id){$local=$this->db->get('alunos',$id);$rows=\EducacionalERP\Application\Coligadas::within((int)$local['codcoligada'],function()use($id,$scope,$requested,$management,&$configured){
             if(!$management&&!SchoolSettings::current())return [];$configured=true;
             $period=SchoolSettings::forViewer($management?$requested:null,$scope==='finance'?'finance':'academic');
-            return match($scope){'finance'=>$this->financeView($id,$period),'renew'=>$this->renewal->offers($id,$period),default=>$this->academicView($id,$period)};
+            return match($scope){'finance'=>$this->financeView($id,$period),'renew'=>$this->renewal->offers($id,$period),
+                default=>(new \EducacionalERP\Application\Curriculum($this->db))->withSubjects($this->academicView($id,$period))};
         });$out=array_merge($out,$rows);}
         if(!$management&&!$configured&&$ids)throw new RuleViolation('A escola ainda não configurou o período letivo vigente.');
         if($scope==='finance')usort($out,static fn($a,$b)=>strcmp($a['vencimento'],$b['vencimento'])?:((int)$a['idlancamento']<=>(int)$b['idlancamento']));

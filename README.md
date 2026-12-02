@@ -1,4 +1,6 @@
-# ERP Educacional - 0.19.78
+# ERP Educacional - 0.19.79
+
+Em **Estrutura acadêmica → Grades curriculares → Grades das turmas**, use **Aplicar grade em lote** para vincular a mesma grade a várias turmas do curso. Abra **Horário da turma** para cadastrar as aulas por dia e faixa de horário. **Vida acadêmica** mostra as disciplinas da turma atual dos alunos já matriculados e das novas matrículas.
 
 Em **Contratos → Configurar assinatura eletrônica → WhatsApp**, o administrador pode habilitar o convite de assinatura pela API NX Systems por coligada. Informe a URL externa da API e o token Bearer. Atualize também o plugin Assinatura Eletrônica Educacional para 1.1.3. O envio por e-mail continua independente, e a ficha do contrato mostra a situação do WhatsApp.
 

@@ -3445,6 +3445,35 @@
       }
     ]
   },
+  "turma_horarios": {
+    "columns": {
+      "idaula": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+      "codcoligada": "bigint(20) unsigned NOT NULL",
+      "idvinculo": "bigint(20) unsigned NOT NULL",
+      "iddisciplina": "bigint(20) unsigned NOT NULL",
+      "dia_semana": "tinyint unsigned NOT NULL",
+      "inicio": "time NOT NULL",
+      "fim": "time NOT NULL",
+      "criado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "atualizado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "versao": "bigint(20) unsigned NOT NULL DEFAULT 1"
+    },
+    "pk": ["idaula"],
+    "unique": [["codcoligada", "idvinculo", "dia_semana", "inicio"]],
+    "indexes": [],
+    "fks": [
+      {
+        "columns": ["codcoligada", "idvinculo"],
+        "target": "turma_grades",
+        "references": ["codcoligada", "idvinculo"]
+      },
+      {
+        "columns": ["codcoligada", "iddisciplina"],
+        "target": "disciplinas",
+        "references": ["codcoligada", "iddisciplina"]
+      }
+    ]
+  },
   "professores": {
     "columns": {
       "idprofessor": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",

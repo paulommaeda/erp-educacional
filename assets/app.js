@@ -241,7 +241,19 @@
                 back.onclick=()=>{step--;paint();};next.onclick=()=>{if(o.manual_aluno&&step===2&&!manualAccepted)return;step++;paint();};paint();
               };
             });
-          }else{const rows=await api('alunos/'+id+'/'+(section==='finance'?'financeiro':'matriculas')+'?codperiodo='+encodeURIComponent(EDERP.currentPeriod||''));if(current!==generation)return;box.append(el('h3',section==='finance'?'Financeiro':'Matrículas'),section==='finance'?familyFinancialTable(rows,students.find(s=>String(s.idaluno)===String(id))||{}):table(rows,undefined,['status','data_matricula','contratos','periodo','curso','turma','turno']));}}
+          }else{const rows=await api('alunos/'+id+'/'+(section==='finance'?'financeiro':'matriculas')+'?codperiodo='+encodeURIComponent(EDERP.currentPeriod||''));if(current!==generation)return;box.append(el('h3',section==='finance'?'Financeiro':'Matrículas'),section==='finance'?familyFinancialTable(rows,students.find(s=>String(s.idaluno)===String(id))||{}):table(rows,undefined,['status','data_matricula','contratos','periodo','curso','turma','turno']));
+            if(section==='academic'){
+              const active=rows.filter(row=>Array.isArray(row.disciplinas));
+              if(active.length)box.append(el('h3','Disciplinas da turma'));
+              for(const row of active){
+                if(active.length>1)box.append(el('h4',row.turma+' · '+row.periodo));
+                if(!row.disciplinas.length){box.append(el('p','A escola ainda não cadastrou as disciplinas desta turma.'));continue;}
+                const list=el('ul',undefined,'erp-study-subjects');
+                row.disciplinas.forEach(name=>list.append(el('li',name)));
+                box.append(list);
+              }
+            }
+          }}
           catch(e){box.append(el('p',e.message));}
         }
       }
