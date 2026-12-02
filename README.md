@@ -1,4 +1,6 @@
-# ERP Educacional - 0.19.76
+# ERP Educacional - 0.19.77
+
+Em **Sua família na escola**, o responsável com vínculo vigente pode abrir **Dados do aluno → Alterar foto** e salvar uma imagem JPG, PNG ou WebP de até 5 MB. O cartão do aluno é atualizado após o envio.
 
 Em **Contratos → Configurar assinatura eletrônica**, o administrador pode ativar, por coligada, o envio ao responsável financeiro assim que todos os documentos obrigatórios aplicáveis ao aluno forem aprovados. O ERP considera o contrato da matrícula ativa mais recente. Para incluir alunos com documentos já aprovados, abra **Contratos → Documentos já aprovados**, revise os contratos sem envio anterior e coloque os selecionados na fila.
 

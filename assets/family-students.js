@@ -32,11 +32,51 @@ async function contact(container,student,initial){
   const toggle=()=>{const brazil=country.value==='BR';for(const i of [region,city]){i.disabled=!brazil;i.parentElement.hidden=!brazil;}for(const i of [regionText,cityText]){i.disabled=brazil;i.parentElement.hidden=brazil;}};region.onchange=()=>cities();country.onchange=toggle;cities(p.cidade);toggle();loading.textContent='';ready=true;
  }catch(error){localities=null;loading.className='erp-feedback error';loading.textContent=error.message;}
 }
+function studentPhoto(container,student,data,refresh){
+ const form=h('form',undefined,'ederp-form erp-family-photo-form');
+ const upload=field(form,'foto','Selecionar foto','file');
+ upload.accept='image/jpeg,image/png,image/webp';upload.required=true;
+ form.prepend(h('p','JPG, PNG ou WebP de até 5 MB.','erp-muted'));
+ container.replaceChildren(form);
+ bind(form,'familia/alunos/'+student+'/foto',()=>{
+  const file=upload.files[0];
+  if(!file||file.size>5*1024*1024)throw Error('Selecione uma foto de até 5 MB.');
+  const body=new FormData();
+  body.append('foto',file);body.append('versao',data.versao);
+  return body;
+ },(result,message)=>{
+  data.foto_url=result.foto_url;data.versao=result.versao;form.reset();refresh();
+  message.textContent='Foto do aluno atualizada.';
+  window.dispatchEvent(new CustomEvent('ederp:student-photo-changed',{detail:{idaluno:student,foto_url:result.foto_url}}));
+ },'Salvar foto');
+}
 async function open(student,initialSection='contato'){
  const modal=dialog('Dados do aluno'),nav=h('nav',undefined,'erp-family-tabs'),content=h('div');modal.body.append(note('Carregando aluno...'));
- try{const data=await api('familia/alunos/'+student+'/contato');if(!modal.dialog.isConnected)return;modal.body.replaceChildren(h('h3',data.nome),h('p','RA '+data.ra,'erp-muted'),nav,content);
-  let busy=false;const show=async (section,initial)=>{if(busy||content.querySelector('[data-saving="1"]'))return;busy=true;nav.querySelectorAll('button').forEach(b=>{b.disabled=true;b.classList.toggle('active',b.dataset.section===section);b.setAttribute('aria-pressed',String(b.dataset.section===section));});content.replaceChildren(note('Carregando...'));try{if(section==='contato')await contact(content,student,initial);else await documents(content,student);}catch(error){content.replaceChildren(note(error.message,true));}finally{busy=false;nav.querySelectorAll('button').forEach(b=>b.disabled=false);}};
-  for(const [id,label] of [['contato','Dados de contato'],['documentos','Documentos do aluno']]){const b=btn(label,()=>show(id),true);b.dataset.section=id;nav.append(b);}await show(initialSection==='documentos'?'documentos':'contato',data);
+ try{let data=await api('familia/alunos/'+student+'/contato');if(!modal.dialog.isConnected)return;
+  const name=data.nome.trim().split(/\s+/).filter(Boolean),initials=(name[0]?.[0]||'')+(name.length>1?name.at(-1)[0]:'');
+  const avatar=h('div',initials.toLocaleUpperCase('pt-BR'),'erp-family-photo'),identity=h('div',undefined,'erp-family-identity'),label=h('div');
+  avatar.setAttribute('aria-hidden','true');label.append(h('h3',data.nome),h('p','RA '+data.ra,'erp-muted'));identity.append(avatar,label);
+  const refresh=()=>{
+   avatar.querySelector('img')?.remove();
+   if(data.foto_url){const image=h('img');image.alt='';image.onerror=()=>image.remove();image.src=data.foto_url;avatar.append(image);}
+  };
+  refresh();modal.body.replaceChildren(identity,nav,content);
+  let busy=false;const show=async (section,initial)=>{
+   if(busy||content.querySelector('[data-saving="1"]'))return;
+   busy=true;
+   nav.querySelectorAll('button').forEach(b=>{b.disabled=true;b.classList.toggle('active',b.dataset.section===section);b.setAttribute('aria-pressed',String(b.dataset.section===section));});
+   content.replaceChildren(note('Carregando...'));
+   try{
+    if(section==='documentos'){await documents(content,student);return;}
+    data=initial||await api('familia/alunos/'+student+'/contato');
+    if(!modal.dialog.isConnected)return;
+    refresh();
+    if(section==='contato')await contact(content,student,data);
+    else studentPhoto(content,student,data,refresh);
+   }catch(error){content.replaceChildren(note(error.message,true));}
+   finally{busy=false;nav.querySelectorAll('button').forEach(b=>b.disabled=false);}
+  };
+  for(const [id,label] of [['contato','Dados de contato'],['documentos','Documentos do aluno'],['foto','Alterar foto']]){const b=btn(label,()=>show(id),true);b.dataset.section=id;nav.append(b);}await show(initialSection==='documentos'?'documentos':'contato',data);
  }catch(error){modal.body.replaceChildren(note(error.message,true));}
 }
 const labels={pendente:'Aguardando conferência',aprovado:'✓ OK · Aprovado',rejeitado:'Rejeitado · Envie novamente'};

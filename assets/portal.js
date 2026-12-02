@@ -35,9 +35,14 @@ function card(title,description){const c=h('section',undefined,'ederp-card');c.a
 function input(f,name,label,value='',type='text',required=false){const l=h('label',label),i=h('input');i.name=name;i.type=type;i.value=value??'';i.required=required;l.append(i);f.append(l);return i;}
 function select(f,name,label,options){const l=h('label',label),s=h('select');s.name=name;options.forEach(([v,t])=>{const o=h('option',t);o.value=v;s.append(o);});l.append(s);f.append(l);return s;}
 function bind(f,path,body,done){window.EDERPModal.defer(f);const status=h('p','','erp-feedback');status.setAttribute('role','status');const b=h('button','Salvar alterações');b.type='submit';f.append(b,status);f.addEventListener('submit',async e=>{e.preventDefault();if(!f.reportValidity())return;b.disabled=true;f.dataset.saving='1';status.className='erp-feedback';status.textContent='Salvando...';try{const r=await api(path,body());status.textContent='Alterações salvas.';window.EDERPModal.success(f);await done?.(r);}catch(e){status.textContent=e.message;status.classList.add('error');}finally{b.disabled=false;f.dataset.saving='0';}});}
+function showFamilyPhoto(photo,url){
+ photo.querySelector('img')?.remove();
+ if(url){const img=h('img');img.alt='';img.width=72;img.height=72;img.loading='lazy';img.decoding='async';img.onerror=()=>img.remove();img.src=url;photo.append(img);}
+}
 function familyStudent(a){
  const row=h('article',undefined,'journey-student-row'),photo=h('div',(a.nome||'').trim().split(/\s+/).filter(Boolean).filter((_,i,parts)=>i===0||i===parts.length-1).map(part=>part[0]).join('').toLocaleUpperCase('pt-BR'),'erp-family-photo');photo.setAttribute('aria-hidden','true');
- if(a.foto_url){const img=h('img');img.alt='';img.width=72;img.height=72;img.loading='lazy';img.decoding='async';img.onerror=()=>img.remove();img.src=a.foto_url;photo.append(img);}
+ row.dataset.familyStudents=(a.idalunos||[a.idaluno]).join(' ');
+ showFamilyPhoto(photo,a.foto_url);
  const info=h('div',undefined,'erp-family-summary'),name=a.pode_editar_contato?button(a.nome,()=>window.EDERPFamily.open(a.idaluno)):h('strong',a.nome);
  if(a.pode_editar_contato){name.className='erp-family-student-link';name.setAttribute('aria-haspopup','dialog');}
  info.append(name,h('span','RA '+a.ra,'erp-family-ra'));
@@ -45,6 +50,12 @@ function familyStudent(a){
  entries.forEach(entry=>{const details=h('dl',undefined,'erp-family-academic erp-record-grid erp-record-panel');[['Turma atual',entry.turmas?.join(' · ')||'Sem turma no período vigente'],['Período letivo',entry.periodo]].forEach(([label,value])=>{const item=h('div');item.append(h('dt',label),h('dd',value));details.append(item);});info.append(details);});
  row.append(photo,info);return row;
 }
+window.addEventListener('ederp:student-photo-changed',event=>{
+ const {idaluno,foto_url}=event.detail;
+ for(const row of host.querySelectorAll('[data-family-students]')){
+  if(row.dataset.familyStudents.split(' ').includes(String(idaluno)))showFamilyPhoto(row.querySelector('.erp-family-photo'),foto_url);
+ }
+});
 let documentLinkOpened=false,documentStaffCount=0;
 function showDocumentAlerts(area,rows,staffCount=0){
  area.replaceChildren();for(const item of rows||[]){const box=h('section',undefined,'erp-document-home-alert'),names=item.pendencias.map(p=>p.nome+(p.status==='rejeitado'?' (reenviar)':' (enviar)'));box.append(h('h2','Documentos pendentes de '+item.aluno),h('p',item.colegio+' · '+item.total+' documento(s)'),h('p',names.join(' · ')));const a=link('Enviar ou reenviar documentos','inicio','erp-link-button',{documentos_aluno:item.idaluno});a.onclick=event=>{event.preventDefault();window.EDERPFamily.open(item.idaluno,'documentos');};box.append(a);area.append(box);}if(staffCount){const box=h('section',undefined,'erp-document-home-alert');box.append(h('h2','Documentos aguardando análise'),h('p',staffCount+' documento(s) enviado(s) para conferência.'),link('Analisar documentos','documentos','erp-link-button'));area.append(box);}area.hidden=!area.childElementCount;
