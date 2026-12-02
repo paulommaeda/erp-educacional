@@ -35,12 +35,15 @@ const click=(root,text)=>{
     else if(path==='curriculo/turma_grades/lote')result={incluidas:1,atualizadas:0,mantidas:1};
     else if(path==='curriculo/turmas/1/horario')result=payload?{versao:'3'}:{
       idvinculo:'15',versao:'2',turma:'Turma A',disciplinas:[{iddisciplina:'4',nome:'Matemática'}],
-      aulas:[{dia_semana:1,inicio:'08:00',fim:'08:50',iddisciplina:'4'}]
+      faixas:[{numero:1,inicio:'08:00',fim:'08:50'}],
+      aulas:[{dia_semana:1,numero:1,inicio:'08:00',fim:'08:50',iddisciplina:'4'}]
     };
+    else if(path==='curriculo/turmas/1/faixas-aula')result={versao:'3'};
     else if(path==='me/alunos')result=[{idaluno:'12',ra:'012',nome:'Estudante'}];
     else if(path==='alunos/12/matriculas')result=[
-      {status:'cursando',turma:'Turma A',periodo:'2027',disciplinas:['Matemática','História']},
-      {status:'cancelada',turma:'Turma antiga',periodo:'2027'}
+      {status:'cursando',turma:'Turma A',periodo:'2027',disciplinas:['Matemática','História'],
+        horario:[{dia_semana:1,numero:1,inicio:'08:00',fim:'08:50',disciplina:'Matemática'}]},
+      {status:'reservado',turma:'Turma futura',periodo:'2027',disciplinas:['Oculta']}
     ];
     else throw Error(path);
     return {ok:true,json:async()=>result};
@@ -59,15 +62,24 @@ const click=(root,text)=>{
   assert.deepEqual(calls.find(call=>call.path.endsWith('/lote')).payload.turmas,[
     {idturma:'1',idvinculo:'15',versao:'2'},{idturma:'2',idvinculo:null,versao:null}
   ]);
+  click(root,'Faixas de aula');await wait();
+  dialog=d.querySelector('dialog');
+  click(dialog,'Adicionar faixa');
+  const newSlot=dialog.querySelector('.erp-lesson-period-row:last-child');
+  newSlot.querySelector('[name=inicio]').value='08:50';newSlot.querySelector('[name=fim]').value='09:40';
+  click(dialog,'Salvar faixas');await wait();
+  assert.deepEqual(calls.find(call=>call.path.endsWith('/faixas-aula')).payload.faixas[1],{numero:'2',inicio:'08:50',fim:'09:40'});
+  dialog.close();
   click(root,'Horário da turma');await wait();
   dialog=d.querySelector('dialog');
   assert.ok([...dialog.querySelectorAll('th')].some(th=>th.textContent==='Sexta-feira'));
   assert.equal(dialog.querySelector('[data-day="1"]').value,'4');
   dialog.querySelector('[data-day="2"]').value='4';
   click(dialog,'Salvar horário');await wait();
-  assert.equal(calls.find(call=>call.path.endsWith('/horario')&&call.payload).payload.aulas.length,2);
+  assert.deepEqual(calls.find(call=>call.path.endsWith('/horario')&&call.payload).payload.aulas[1],{dia_semana:'2',numero:'1',iddisciplina:'4'});
   assert.match(dialog.textContent,/Horário salvo/);
   assert.deepEqual([...d.querySelectorAll('.erp-study-subjects li')].map(li=>li.textContent),['Matemática','História']);
+  assert.match(d.querySelector('.erp-family-schedule tbody').textContent,/Aula 01.*08:00.*Matemática/);
   dom.window.close();
   console.log('CLASS_SCHEDULE_UI_OK');
 })().catch(error=>{console.error(error);process.exit(1);});

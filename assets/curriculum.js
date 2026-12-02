@@ -24,7 +24,7 @@ function renderRows(period){list.replaceChildren();const filtered=rows.filter(r=
  if(!filtered.length){list.append(h('p','Nenhum professor cadastrado.'));return;}
  const table=h('table',undefined,'erp-teachers-table'),thead=h('thead'),hr=h('tr'),tbody=h('tbody');for(const label of ['Pessoa','Situação','Ações'])hr.append(h('th',label));thead.append(hr);table.append(thead,tbody);
  for(const r of filtered){const tr=h('tr'),person=h('td',r.nome||'—'),status=h('td',Number(r.ativo)?'Ativo':'Inativo'),actions=h('td'),tools=h('div',undefined,'ederp-tools erp-teacher-actions');person.dataset.label='Pessoa';status.dataset.label='Situação';actions.dataset.label='Ações';tools.append(btn('Abrir ficha',()=>{teacher=r;buildNav(['professores','professor_disciplinas','professor_turmas','professor_valores_hora']);paint('professores');}));if(EDERP.caps.admin)tools.append(btn('Editar',()=>modal(type,r)),btn('Excluir',async()=>{if(!confirm('Excluir este professor? Vínculos dependentes impedem a exclusão.'))return;try{await api('/'+type+'/'+r.idprofessor+'/excluir',{versao:r.versao});await reload();}catch(e){actions.append(h('p',e.message,'erp-feedback error'));}}));actions.append(tools);tr.append(person,status,actions);tbody.append(tr);}list.append(table);return;
-}for(const r of filtered){const c=h('section',undefined,'ederp-card');c.append(detailGrid(Object.entries(m.fields).map(([key,label])=>[label,valueLabel(key,r[key],r)])));if(teacherMode&&!teacher&&type==='professores')c.append(btn('Abrir ficha',()=>{teacher=r;buildNav(['professores','professor_disciplinas','professor_turmas','professor_valores_hora']);paint('professores');}));if(EDERP.caps.admin){const tools=h('div',undefined,'ederp-tools');tools.append(btn('Editar',()=>modal(type,r)),btn('Excluir',async()=>{if(!confirm('Excluir este cadastro? Vínculos dependentes impedem a exclusão.'))return;try{await api('/'+type+'/'+r[m.pk]+'/excluir',{versao:r.versao});await reload();}catch(e){c.append(h('p',e.message,'erp-feedback error'));}}));c.append(tools);}if(type==='turma_grades'){const viewSchedule=btn('Horário da turma',()=>schedule(r));viewSchedule.className='erp-secondary';const tools=c.querySelector('.ederp-tools')||c.appendChild(h('div',undefined,'ederp-tools'));tools.append(viewSchedule);}list.append(c);}if(!filtered.length)list.append(h('p','Nenhum cadastro neste filtro.'));}}
+}for(const r of filtered){const c=h('section',undefined,'ederp-card');c.append(detailGrid(Object.entries(m.fields).map(([key,label])=>[label,valueLabel(key,r[key],r)])));if(teacherMode&&!teacher&&type==='professores')c.append(btn('Abrir ficha',()=>{teacher=r;buildNav(['professores','professor_disciplinas','professor_turmas','professor_valores_hora']);paint('professores');}));if(EDERP.caps.admin){const tools=h('div',undefined,'ederp-tools');tools.append(btn('Editar',()=>modal(type,r)),btn('Excluir',async()=>{if(!confirm('Excluir este cadastro? Vínculos dependentes impedem a exclusão.'))return;try{await api('/'+type+'/'+r[m.pk]+'/excluir',{versao:r.versao});await reload();}catch(e){c.append(h('p',e.message,'erp-feedback error'));}}));c.append(tools);}if(type==='turma_grades'){const viewSchedule=btn('Horário da turma',()=>schedule(r));viewSchedule.className='erp-secondary';const tools=c.querySelector('.ederp-tools')||c.appendChild(h('div',undefined,'ederp-tools'));if(EDERP.caps.admin){const periods=btn('Faixas de aula',()=>editPeriods(r));periods.className='erp-secondary';tools.append(periods);}tools.append(viewSchedule);}list.append(c);}if(!filtered.length)list.append(h('p','Nenhum cadastro neste filtro.'));}}
 function editor(title,wide=false){
  const dialog=h('dialog',undefined,'ederp erp-form-dialog erp-external-dialog'+(wide?' erp-schedule-dialog':'')),header=h('header',undefined,'erp-modal-header');
  const heading=h('h2',title),form=h('form'),status=h('p','','erp-feedback'),opener=document.activeElement;
@@ -111,57 +111,44 @@ async function schedule(classLink){
   if(!m.dialog.isConnected)return;
   m.status.textContent='';
   m.form.append(h('h3',current.turma));
+  if(!current.faixas.length){
+   m.form.append(h('p','Cadastre as faixas de aula para distribuir as disciplinas na semana.'));
+   if(canEdit)m.form.append(btn('Cadastrar faixas de aula',()=>{m.dialog.close();editPeriods(classLink);}));
+   return;
+  }
   const days=['Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo'];
   const scroll=h('div',undefined,'erp-schedule-scroll'),table=h('table',undefined,'erp-schedule-table');
   scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Horário semanal da turma');
   const head=h('thead'),titles=h('tr'),rows=h('tbody');
-  for(const title of ['Horário',...days,...(canEdit?['Ações']:[])]){
+  for(const title of ['Aula e horário',...days]){
    const th=h('th',title);th.scope='col';titles.append(th);
   }
   head.append(titles);table.append(head,rows);scroll.append(table);m.form.append(scroll);
-  const entries=new Map();
-  for(const lesson of current.aulas){
-   const key=lesson.inicio+'|'+lesson.fim;
-   if(!entries.has(key))entries.set(key,{inicio:lesson.inicio,fim:lesson.fim,days:{}});
-   entries.get(key).days[lesson.dia_semana]=String(lesson.iddisciplina);
-  }
-  function addRow(slot={}){
-   const tr=h('tr'),times=h('td'),timeValues={};
-   for(const [key,label]of [['inicio','Início'],['fim','Fim']]){
-    if(canEdit){
-     const input=h('input');input.type='time';input.name=key;input.required=true;input.value=slot[key]||'';
-     input.setAttribute('aria-label',label);times.append(input);timeValues[key]=input;
-    }else times.append(h('span',slot[key]));
-   }
+  const entries=new Map(current.aulas.map(lesson=>[lesson.numero+'-'+lesson.dia_semana,String(lesson.iddisciplina)]));
+  for(const slot of current.faixas){
+   const tr=h('tr'),times=h('th'),label='Aula '+String(slot.numero).padStart(2,'0');
+   tr.dataset.number=slot.numero;times.scope='row';
+   times.append(h('strong',label),h('small',slot.inicio+' – '+slot.fim));
    tr.append(times);
    days.forEach((day,index)=>{
-    const cell=h('td'),selected=slot.days?.[index+1];
+    const cell=h('td'),selected=entries.get(slot.numero+'-'+(index+1));
     if(canEdit){
      const input=h('select');
-     input.dataset.day=index+1;input.setAttribute('aria-label',day);
+     input.dataset.day=index+1;input.setAttribute('aria-label',day+' · '+label);
      input.append(new Option('Sem aula',''),...current.disciplinas.map(subject=>new Option(subject.nome,subject.iddisciplina)));
      input.value=selected||'';cell.append(input);
     }else cell.textContent=current.disciplinas.find(subject=>String(subject.iddisciplina)===selected)?.nome||'—';
     tr.append(cell);
    });
-   if(canEdit){
-    const cell=h('td'),remove=btn('Remover',()=>tr.remove());remove.className='erp-secondary';
-    cell.append(remove);tr.append(cell);
-   }
    rows.append(tr);
   }
-  for(const key of [...entries.keys()].sort())addRow(entries.get(key));
-  if(!entries.size&&canEdit)addRow();
-  if(!entries.size&&!canEdit)m.status.textContent='Nenhuma aula cadastrada.';
   if(!canEdit)return;
-  const tools=h('div',undefined,'ederp-tools'),add=btn('Adicionar faixa',()=>addRow()),save=h('button','Salvar horário');
-  add.className='erp-secondary';save.type='submit';tools.append(add,save);m.form.append(tools);
+  const save=h('button','Salvar horário');save.type='submit';m.form.append(save);
   submitEditor(m,path,()=>{
    const aulas=[];
    for(const row of rows.rows){
-    const inicio=row.querySelector('[name=inicio]').value,fim=row.querySelector('[name=fim]').value;
     for(const cell of row.querySelectorAll('select[data-day]')){
-     if(cell.value)aulas.push({dia_semana:cell.dataset.day,inicio,fim,iddisciplina:cell.value});
+     if(cell.value)aulas.push({dia_semana:cell.dataset.day,numero:row.dataset.number,iddisciplina:cell.value});
     }
    }
    return {idvinculo:current.idvinculo,versao:current.versao,aulas};
@@ -170,6 +157,44 @@ async function schedule(classLink){
    const linked=data.turma_grades.find(row=>String(row.idvinculo)===String(current.idvinculo));
    if(linked)linked.versao=result.versao;
    m.status.textContent='Horário salvo.';
+  });
+ }catch(error){m.status.textContent=error.message;m.status.className='erp-feedback error';}
+}
+async function editPeriods(classLink){
+ const m=editor('Faixas de aula'),path='/turmas/'+classLink.idturma;
+ m.status.textContent='Carregando faixas…';
+ try{
+  const current=await api(path+'/horario');
+  if(!m.dialog.isConnected)return;
+  m.status.textContent='';m.form.append(h('h3',current.turma));
+  const rows=h('div',undefined,'erp-lesson-periods');
+  function addRow(slot={}){
+   const row=h('div',undefined,'erp-lesson-period-row');
+   for(const [key,label,type] of [['numero','Nº da aula','number'],['inicio','Início','time'],['fim','Fim','time']]){
+    const field=h('label',label),input=h('input');
+    input.name=key;input.type=type;input.required=true;input.value=slot[key]??'';
+    if(type==='number'){input.min=1;input.max=999;input.step=1;}
+    field.append(input);row.append(field);
+   }
+   const remove=btn('Remover faixa',()=>row.remove());remove.className='erp-secondary';
+   row.append(remove);rows.append(row);
+  }
+  current.faixas.forEach(addRow);
+  const tools=h('div',undefined,'ederp-tools'),save=h('button','Salvar faixas');
+  const plus=btn('Adicionar faixa',()=>{
+   const values=[...rows.querySelectorAll('[name=numero]')].map(input=>Number(input.value));
+   addRow({numero:Math.max(0,...values)+1});
+  });
+  plus.className='erp-secondary';save.type='submit';tools.append(plus,save);m.form.append(rows,tools);
+  if(!rows.childElementCount)plus.click();
+  submitEditor(m,path+'/faixas-aula',()=>({
+   idvinculo:current.idvinculo,versao:current.versao,faixas:[...rows.children].map(row=>
+    Object.fromEntries([...row.querySelectorAll('input')].map(input=>[input.name,input.value])))
+  }),result=>{
+   current.versao=result.versao;
+   const linked=data.turma_grades.find(row=>String(row.idvinculo)===String(current.idvinculo));
+   if(linked)linked.versao=result.versao;
+   m.status.textContent='Faixas salvas.';
   });
  }catch(error){m.status.textContent=error.message;m.status.className='erp-feedback error';}
 }

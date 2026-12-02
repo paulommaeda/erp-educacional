@@ -211,6 +211,29 @@
     async function load(){if(directoryLoading)return;directoryLoading=true;prev.disabled=next.disabled=b.disabled=list.disabled=true;const requestPage=page;notice.textContent='Buscando alunos...';try{const d=await api('financeiro/alunos?page='+requestPage+'&search='+encodeURIComponent(f.querySelector('input').value));directoryTotal=Math.max(0,Number(d.total)||0);list.replaceChildren(new Option('Selecione...',''));d.items.forEach(a=>list.append(new Option(a.nome+' · RA '+a.ra,a.idaluno)));notice.textContent=d.total+' alunos encontrados · Página '+requestPage;selected.clear();rows=[];generation++;paint();}catch(e){directoryTotal=0;notice.textContent=e.message;}finally{directoryLoading=false;b.disabled=list.disabled=false;prev.disabled=page<=1;next.disabled=page*20>=directoryTotal;nav.hidden=directoryTotal<=20;}}
     f.onsubmit=e=>{e.preventDefault();if(directoryLoading)return;page=1;load();};prev.onclick=()=>{if(directoryLoading||page<=1)return;page--;load();};next.onclick=()=>{if(directoryLoading||page*20>=directoryTotal)return;page++;load();};list.onchange=()=>{selected.clear();loadTitles();};status.onchange=()=>{selected.clear();paint();};selectVisible.onclick=()=>{const eligible=rows.filter(r=>(!status.value||r.status===status.value)&&selectable(r));const clear=eligible.every(r=>selected.has(r.idlancamento));for(const r of eligible)if(clear)selected.delete(r.idlancamento);else selected.set(r.idlancamento,r);paint();};batch.onclick=()=>edit([...selected.values()]);bulkRemove.onclick=()=>removeTitles([...selected.values()]);document.addEventListener('ederp:refresh',()=>{selected.clear();loadTitles();});load();
   });
+  function familySchedule(lessons){
+    const dayNames=['Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo'];
+    const lastDay=Math.max(5,...lessons.map(lesson=>Number(lesson.dia_semana)));
+    const periods=new Map(),assignments=new Map();
+    for(const lesson of lessons){
+      periods.set(Number(lesson.numero),lesson);
+      assignments.set(lesson.numero+'-'+lesson.dia_semana,lesson.disciplina);
+    }
+    const region=el('div',undefined,'erp-schedule-scroll'),schedule=el('table',undefined,'erp-schedule-table erp-family-schedule');
+    const thead=el('thead'),head=el('tr'),tbody=el('tbody');
+    region.tabIndex=0;region.setAttribute('role','region');region.setAttribute('aria-label','Horário semanal');
+    for(const label of ['Aula e horário',...dayNames.slice(0,lastDay)]){
+      const th=el('th',label);th.scope='col';head.append(th);
+    }
+    thead.append(head);schedule.append(thead,tbody);region.append(schedule);
+    for(const [number,period] of [...periods.entries()].sort((a,b)=>a[0]-b[0])){
+      const tr=el('tr'),time=el('th');time.scope='row';
+      time.append(el('strong','Aula '+String(number).padStart(2,'0')),el('small',period.inicio+' – '+period.fim));tr.append(time);
+      for(let day=1;day<=lastDay;day++)tr.append(el('td',assignments.get(number+'-'+day)||'—'));
+      tbody.append(tr);
+    }
+    return region;
+  }
   document.querySelectorAll('[data-ederp-portal]').forEach(async portal=>{
     const scope=portal.dataset.ederpPortal;
     try{const students=await api('me/alunos');portal.replaceChildren(el('h2','Portal educacional'));if(!students.length){portal.append(el('p','Não há alunos vinculados à sua conta. Procure a secretaria.'));return;}
@@ -243,14 +266,16 @@
             });
           }else{const rows=await api('alunos/'+id+'/'+(section==='finance'?'financeiro':'matriculas')+'?codperiodo='+encodeURIComponent(EDERP.currentPeriod||''));if(current!==generation)return;box.append(el('h3',section==='finance'?'Financeiro':'Matrículas'),section==='finance'?familyFinancialTable(rows,students.find(s=>String(s.idaluno)===String(id))||{}):table(rows,undefined,['status','data_matricula','contratos','periodo','curso','turma','turno']));
             if(section==='academic'){
-              const active=rows.filter(row=>Array.isArray(row.disciplinas));
+              const active=rows.filter(row=>row.status==='cursando'&&Array.isArray(row.disciplinas));
               if(active.length)box.append(el('h3','Disciplinas da turma'));
               for(const row of active){
                 if(active.length>1)box.append(el('h4',row.turma+' · '+row.periodo));
-                if(!row.disciplinas.length){box.append(el('p','A escola ainda não cadastrou as disciplinas desta turma.'));continue;}
-                const list=el('ul',undefined,'erp-study-subjects');
-                row.disciplinas.forEach(name=>list.append(el('li',name)));
-                box.append(list);
+                if(row.disciplinas.length){
+                  const list=el('ul',undefined,'erp-study-subjects');
+                  row.disciplinas.forEach(name=>list.append(el('li',name)));
+                  box.append(list);
+                }else box.append(el('p','A escola ainda não cadastrou as disciplinas desta turma.'));
+                if(row.horario?.length)box.append(el('h4','Horário semanal'),familySchedule(row.horario));
               }
             }
           }}
