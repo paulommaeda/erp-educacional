@@ -34,11 +34,13 @@ const click=(root,text)=>{
     if(path==='curriculo')result=data;
     else if(path==='curriculo/turma_grades/lote')result={incluidas:1,atualizadas:0,mantidas:1};
     else if(path==='curriculo/turmas/1/horario')result=payload?{versao:'3'}:{
-      idvinculo:'15',versao:'2',turma:'Turma A',disciplinas:[{iddisciplina:'4',nome:'Matemática'}],
+      idvinculo:'15',idcurso:'1',versao:'2',turma:'Turma A',disciplinas:[{iddisciplina:'4',nome:'Matemática'}],
       faixas:[{numero:1,inicio:'08:00',fim:'08:50'}],
       aulas:[{dia_semana:1,numero:1,inicio:'08:00',fim:'08:50',iddisciplina:'4'}]
     };
-    else if(path==='curriculo/turmas/1/faixas-aula')result={versao:'3'};
+    else if(path==='curriculo/cursos/1/faixas-aula')result=payload?{versao:'3'}:{
+      idcurso:1,nome:'Fundamental',versao:'2',faixas:[{numero:1,inicio:'08:00',fim:'08:50'}],referencias:[]
+    };
     else if(path==='me/alunos')result=[{idaluno:'12',ra:'012',nome:'Estudante'}];
     else if(path==='alunos/12/matriculas')result=[
       {status:'cursando',turma:'Turma A',periodo:'2027',disciplinas:['Matemática','História'],
@@ -62,13 +64,18 @@ const click=(root,text)=>{
   assert.deepEqual(calls.find(call=>call.path.endsWith('/lote')).payload.turmas,[
     {idturma:'1',idvinculo:'15',versao:'2'},{idturma:'2',idvinculo:null,versao:null}
   ]);
-  click(root,'Faixas de aula');await wait();
+  click(root,'Faixas de aula do curso');
+  dialog=d.querySelector('dialog');
+  dialog.querySelector('[name=idcurso]').value='1';
+  click(dialog,'Abrir faixas');await wait();
   dialog=d.querySelector('dialog');
   click(dialog,'Adicionar faixa');
   const newSlot=dialog.querySelector('.erp-lesson-period-row:last-child');
   newSlot.querySelector('[name=inicio]').value='08:50';newSlot.querySelector('[name=fim]').value='09:40';
   click(dialog,'Salvar faixas');await wait();
-  assert.deepEqual(calls.find(call=>call.path.endsWith('/faixas-aula')).payload.faixas[1],{numero:'2',inicio:'08:50',fim:'09:40'});
+  assert.deepEqual(calls.find(call=>call.path==='curriculo/cursos/1/faixas-aula'&&call.payload).payload,{
+    versao:'2',faixas:[{numero:'1',inicio:'08:00',fim:'08:50'},{numero:'2',inicio:'08:50',fim:'09:40'}]
+  });
   dialog.close();
   click(root,'Horário da turma');await wait();
   dialog=d.querySelector('dialog');

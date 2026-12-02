@@ -1,6 +1,6 @@
-# ERP Educacional - 0.19.80
+# ERP Educacional - 0.19.81
 
-Em **Estrutura acadêmica → Grades curriculares → Grades das turmas**, use **Faixas de aula** para numerar as aulas e definir o início e o fim de cada uma. Depois, abra **Horário da turma** e selecione a disciplina em cada dia e aula. **Vida acadêmica** mostra as disciplinas e o horário semanal apenas para a matrícula com status **Cursando**. Horários já cadastrados aparecem com faixas numeradas pelos intervalos existentes.
+Em **Estrutura acadêmica → Grades curriculares → Grades das turmas**, use **Faixas de aula do curso** para cadastrar as aulas numeradas e seus intervalos uma vez por curso. No **Horário da turma**, selecione a disciplina em cada dia e aula. O cadastro comum pode aproveitar as faixas que já existiam nas turmas. Salvar novas faixas ajusta os horários das turmas do curso e preserva a distribuição das disciplinas por número de aula. **Vida acadêmica** mostra disciplinas e horários apenas para matrículas **Cursando**.
 
 Em **Contratos → Configurar assinatura eletrônica → WhatsApp**, o administrador pode habilitar o convite de assinatura pela API NX Systems por coligada. Informe a URL externa da API e o token Bearer. Atualize também o plugin Assinatura Eletrônica Educacional para 1.1.3. O envio por e-mail continua independente, e a ficha do contrato mostra a situação do WhatsApp.
 
