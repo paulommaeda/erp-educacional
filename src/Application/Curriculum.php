@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace EducacionalERP\Application;
-use EducacionalERP\Domain\{Store,Input,RuleViolation,Money,CadastroText,EnrollmentStatus};
+use EducacionalERP\Domain\{Store,Input,RuleViolation,Money,CadastroText};
 use EducacionalERP\Infrastructure\WordPress\{Access,Accounts};
 final class Curriculum
 {
@@ -18,7 +18,7 @@ final class Curriculum
     public function withSubjects(array $enrollments):array
     {
         $classes=[];
-        foreach($enrollments as $row)if(EnrollmentStatus::open($row['status']))$classes[(int)$row['idturma_atual']]=(int)$row['idturma_atual'];
+        foreach($enrollments as $row)if($row['status']==='cursando')$classes[(int)$row['idturma_atual']]=(int)$row['idturma_atual'];
         if(!$classes)return $enrollments;
         $links=$this->db->table('turma_grades');$items=$this->db->table('grade_disciplinas');$subjects=$this->db->table('disciplinas');
         $ids=implode(',',array_fill(0,count($classes),'%d'));
@@ -29,8 +29,12 @@ final class Curriculum
             [Coligadas::current(),...array_values($classes)]);
         $byClass=[];
         foreach($rows as $row)$byClass[(int)$row['idturma']][]=$row['nome'];
-        foreach($enrollments as &$row)if(EnrollmentStatus::open($row['status']))
-            $row['disciplinas']=$byClass[(int)$row['idturma_atual']]??[];
+        $hours=(new ClassSchedule($this->db))->forClasses(array_values($classes));
+        foreach($enrollments as &$row)if($row['status']==='cursando'){
+            $id=(int)$row['idturma_atual'];
+            $row['disciplinas']=$byClass[$id]??[];
+            $row['horario']=$hours[$id]??[];
+        }
         unset($row);
         return $enrollments;
     }
