@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.80
+Stable tag: 0.19.81
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,9 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.81 =
+* Faixas de aula compartilhadas por curso, com horários semanais distribuídos por turma.
 
 = 0.19.80 =
 * Cadastro de faixas de aula numeradas, distribuição semanal por turma e consulta das disciplinas e horários restrita a matrículas com status Cursando.
