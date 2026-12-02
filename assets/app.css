@@ -410,3 +410,21 @@ dialog.erp-external-dialog>.erp-feedback.error{background:#fff1f0;color:#a12828;
 .erp-checklist-mark.is-done{background:#dcfce7;color:#116334;border-radius:50%;font-weight:800}
 @media(min-width:600px){.ederp .erp-enrollment-checklist td:nth-child(n+4){text-align:center}}
 @media(max-width:599px){.journey-app .erp-enrollment-checklist td:nth-child(2){min-width:0}}
+.erp-study-subjects{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.5rem;list-style:none;padding:0;margin:.5rem 0 1rem}
+.erp-study-subjects li{padding:.65rem .8rem;border-radius:.5rem;background:var(--j-soft,#eef5f1);overflow-wrap:anywhere}
+.erp-curriculum-filters{display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0}
+.erp-curriculum-filters label{display:grid;min-width:0;flex:1 1 13rem;gap:.35rem}
+.erp-curriculum-filters select{width:100%}
+.erp-class-picker{min-width:0;margin:0 0 1rem;padding:.75rem;border:1px solid var(--j-line,#c5d9cf);border-radius:.65rem}
+.erp-class-picker legend{padding:0 .35rem;font-weight:700}
+.erp-class-picker>div{display:grid;gap:.65rem;max-height:40vh;overflow:auto;margin-top:.8rem;padding:.1rem .2rem}
+.erp-class-picker label.ederp-check{display:flex;justify-content:flex-start;align-items:center;gap:.65rem;padding:.25rem 0}
+.erp-class-picker input[type=checkbox]{width:18px;height:18px;min-height:18px;flex:0 0 18px;margin:0}
+.erp-class-picker small{display:block;margin-top:.2rem;color:var(--j-muted,#526a63)}
+.erp-schedule-dialog.ederp.erp-external-dialog{width:min(1200px,calc(100vw - 1.5rem));max-width:none}
+.erp-schedule-scroll{max-width:100%;overflow-x:auto;margin:1rem 0}
+.erp-schedule-table{width:100%;min-width:1050px;border-collapse:collapse}
+.erp-schedule-table :is(th,td){text-align:left;vertical-align:top;border-bottom:1px solid var(--j-line,#c5d9cf);padding:.55rem}
+.erp-schedule-table th{background:var(--j-soft,#eef5f1)}
+.erp-schedule-table :is(input,select){box-sizing:border-box;width:100%;min-width:108px}
+.erp-schedule-table td:first-child>*{display:block;margin-bottom:.3rem}
