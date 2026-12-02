@@ -168,7 +168,13 @@ final class CatalogService
         if($table==='pessoas') { return $this->updatePerson($id,$data,$key); }
         if(!in_array($table,self::TABLES,true)) { throw new RuleViolation('Cadastro não editável.'); }
         return $this->db->atomic(fn()=>$this->ops->run($key,'editar_'.$table,['id'=>$id]+$data,function()use($table,$id,$data,$key){
+            $classCourse=null;
+            if($table==='turmas'){
+                $classCourse=(int)$this->db->get('turmas',$id)['idcurso'];
+                $this->db->get('cursos',$classCourse,true);
+            }
             $before=$this->db->get($table,$id,true);
+            if($classCourse!==null&&(int)$before['idcurso']!==$classCourse)throw new RuleViolation('O curso da turma mudou. Reabra o cadastro da turma.');
             if(isset($data['codcoligada'])&&(int)$data['codcoligada']!==(int)$before['codcoligada'])throw new RuleViolation('A coligada do cadastro não pode ser alterada.');
             if(isset($data['versao']) && (string)$data['versao']!==$before['versao']) { throw new RuleViolation('O cadastro mudou. Recarregue a tela antes de salvar.'); }
             $d=\EducacionalERP\Domain\CadastroText::normalize(array_merge($before,$data));$changes=[];
@@ -217,7 +223,7 @@ final class CatalogService
                 if($changes['capacidade']<count(array_filter($used,fn($r)=>\EducacionalERP\Domain\EnrollmentStatus::open($r['status'])))) { throw new RuleViolation('A capacidade não pode ser menor que a quantidade de alunos ativos.'); }
                 foreach(['codperiodo','idcurso','idturno'] as $field) {
                     $changes[$field]=Input::id($d[$field]);
-                    if(($used||$history) && $changes[$field]!== (int)$before[$field]) { throw new RuleViolation('Turma com histórico: mantenha período, curso e turno. Cadastre a nova turma e transfira os alunos.'); }
+                    if($field!=='idturno'&&($used||$history)&&$changes[$field]!==(int)$before[$field]) { throw new RuleViolation('Turma com histórico: mantenha período e curso. Cadastre a nova turma e transfira os alunos.'); }
                 }
                 $gradeLink=$this->db->row('SELECT g.idcurso FROM '.$this->db->table('turma_grades').' t JOIN '.$this->db->table('grades_curriculares').' g ON g.idgrade=t.idgrade WHERE t.idturma=%d FOR UPDATE',[$id]);if($gradeLink&&(int)$gradeLink['idcurso']!==$changes['idcurso'])throw new RuleViolation('A turma possui grade de outro curso. Ajuste a grade antes de alterar o curso.');if($changes['codperiodo']!==(int)$before['codperiodo']&&$this->db->row('SELECT idatribuicao FROM '.$this->db->table('professor_turmas').' WHERE idturma=%d FOR UPDATE',[$id]))throw new RuleViolation('A turma possui professores no período atual. Remova as atribuições antes de mudar o período.');
                 $this->validateClassPlan($changes);$changes['idturma_proxima']=$this->nextClass($d,$changes['codperiodo'],$id);
@@ -227,6 +233,8 @@ final class CatalogService
                 $ot=$this->db->table('oferta_turmas');$o=$this->db->table('ofertas_rematricula');
                 $offers=$this->db->rows("SELECT o.codperiodo_destino,o.idcurso_destino FROM $ot ot JOIN $o o ON o.idoferta=ot.idoferta WHERE ot.idturma=%d",[$id]);
                 foreach($offers as $offer) { if((int)$offer['codperiodo_destino']!==$changes['codperiodo'] || (int)$offer['idcurso_destino']!==$changes['idcurso']) { throw new RuleViolation('A turma está associada a uma oferta incompatível com essa alteração.'); } }
+                if($changes['idturno']!==(int)$before['idturno'])
+                    (new ClassSchedule($this->db))->changeClassShift($before,$changes['idturno']);
             }
             $this->db->update($table,$id,$changes);
             if($table==='alunos') { $this->accounts->sync((int)$before['codpessoa']); }

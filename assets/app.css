@@ -430,8 +430,23 @@ dialog.erp-external-dialog>.erp-feedback.error{background:#fff1f0;color:#a12828;
 .erp-schedule-table td:first-child>*{display:block;margin-bottom:.3rem}
 .erp-schedule-table tbody th small{display:block;margin-top:.25rem;white-space:nowrap;font-weight:400}
 .erp-family-schedule{min-width:680px}
-.erp-lesson-periods{display:grid;gap:.6rem;margin:1rem 0}
-.erp-lesson-period-row{display:grid;grid-template-columns:minmax(70px,1fr) repeat(2,minmax(90px,1fr)) auto;gap:.55rem;align-items:end;padding:.65rem 0;border-bottom:1px solid var(--j-line,#c5d9cf)}
-.erp-lesson-period-row label{display:grid;gap:.35rem;min-width:0}
-.erp-lesson-period-row label input{width:100%;min-width:0;box-sizing:border-box}
-@media(max-width:550px){.erp-lesson-period-row{grid-template-columns:minmax(58px,1fr) repeat(2,minmax(72px,1fr))}.erp-lesson-period-row button{grid-column:1/-1;justify-self:start}}
+.erp-curriculum-editor{display:grid;min-width:0;gap:16px;margin:0;padding:24px}
+.erp-curriculum-editor>:is(h3,p){margin:0}
+.erp-curriculum-editor>button{justify-self:start}
+.erp-curriculum-editor .ederp-tools{display:flex;flex-wrap:wrap;gap:12px;margin:0}
+.erp-curriculum-dialog>.erp-feedback{margin:0 24px 24px}
+.erp-curriculum-dialog>.erp-feedback:empty{display:none}
+.erp-period-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.erp-lesson-periods{display:grid;gap:10px}
+.erp-lesson-period-row{display:grid;grid-template-columns:minmax(6rem,9rem) repeat(2,minmax(0,1fr)) auto;gap:12px;align-items:end;padding:12px;background:var(--j-soft,#eef5f1);border:1px solid var(--j-line,#c5d9cf);border-radius:12px}
+.erp-lesson-period-row input{max-width:100%}
+@media(max-width:600px){
+ .erp-curriculum-dialog.erp-external-dialog .erp-modal-header{gap:12px;padding:14px 16px}
+ .erp-curriculum-dialog.erp-external-dialog .erp-modal-header h2{font-size:18px}
+ .erp-curriculum-editor{gap:14px;padding:16px}
+ .erp-curriculum-dialog>.erp-feedback{margin:0 16px 16px}
+ .erp-period-filters{grid-template-columns:minmax(0,1fr);gap:12px}
+ .erp-lesson-period-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .erp-lesson-period-row>label:first-child,.erp-lesson-period-row>button{grid-column:1/-1;justify-self:start}
+ .erp-lesson-period-row>label:first-child{width:min(100%,9rem)}
+}

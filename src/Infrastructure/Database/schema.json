@@ -443,6 +443,58 @@
       }
     ]
   },
+  "curso_turno_faixas": {
+    "pk": [
+      "idconfig"
+    ],
+    "columns": {
+      "idconfig": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+      "codcoligada": "bigint(20) unsigned NOT NULL DEFAULT 1",
+      "idcurso": "bigint(20) unsigned NOT NULL",
+      "idturno": "bigint(20) unsigned NOT NULL",
+      "faixas_json": "longtext NOT NULL",
+      "criado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "atualizado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "versao": "bigint(20) unsigned NOT NULL DEFAULT 1"
+    },
+    "unique": [
+      [
+        "codcoligada",
+        "idcurso",
+        "idturno"
+      ]
+    ],
+    "indexes": [
+      [
+        "codcoligada",
+        "idturno"
+      ]
+    ],
+    "fks": [
+      {
+        "columns": [
+          "codcoligada",
+          "idcurso"
+        ],
+        "target": "cursos",
+        "references": [
+          "codcoligada",
+          "idcurso"
+        ]
+      },
+      {
+        "columns": [
+          "codcoligada",
+          "idturno"
+        ],
+        "target": "turnos",
+        "references": [
+          "codcoligada",
+          "idturno"
+        ]
+      }
+    ]
+  },
   "turmas": {
     "pk": [
       "idturma"

@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace EducacionalERP\Infrastructure\Database;
 final class Installer
 {
-    public const VERSION = '62';
+    public const VERSION = '63';
     public function __construct(private Database $db) {}
     public function install(): void
     {
@@ -61,6 +61,7 @@ final class Installer
                 if (count($columns) !== count($meta['columns'])) { throw new \RuntimeException('Estrutura divergente em ' . $name); }
             }
             $stage = 'adequação dos registros históricos';
+            if((int)get_option('ederp_schema_version',0)<63)(new \EducacionalERP\Application\ClassSchedule($this->db))->migrateCoursePeriods();
             if((int)get_option('ederp_schema_version',0)<27){
                 $this->db->atomic(function(){
                     $q=$this->db->table('professor_disciplinas');$p=$this->db->table('periodos_letivos');
