@@ -10,6 +10,7 @@ final class Notifications
 {
     public const HOOK='ederp_consultar_assinaturas';
     public const AUTO_HOOK='ederp_enviar_assinaturas_automaticas';
+    public const WHATSAPP_HOOK='ederp_assinatura_whatsapp';
 
     public static function register(Store $db):void
     {
@@ -19,11 +20,19 @@ final class Notifications
         $process=static function()use($db){if(!SchemaMigration::pending())(new AutomaticSignatures($db))->process();};
         add_action(self::AUTO_HOOK,$process);
         add_action(DocumentNotifications::HOOK,$process,5);
+        $whatsApp=static function()use($db){if(!SchemaMigration::pending())(new WhatsApp($db))->process();};
+        add_action(self::WHATSAPP_HOOK,$whatsApp);
+        add_action(DocumentNotifications::HOOK,$whatsApp,15);
     }
 
     public static function wakeAutomatic():void
     {
         if(!wp_next_scheduled(self::AUTO_HOOK))wp_schedule_single_event(time()+1,self::AUTO_HOOK);
+    }
+
+    public static function wakeWhatsApp():void
+    {
+        if(!wp_next_scheduled(self::WHATSAPP_HOOK))wp_schedule_single_event(time()+1,self::WHATSAPP_HOOK);
     }
 
     public static function routes(Store $db):void

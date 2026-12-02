@@ -11,7 +11,8 @@ final class Settings
 {
     public static function read():array
     {
-        return array_replace(['base'=>'','usuario'=>'','senha'=>'','segredo'=>'','enviar_apos_documentos'=>false],(array)get_option(Coligadas::option('ederp_assinatura'),[]));
+        return array_replace(['base'=>'','usuario'=>'','senha'=>'','segredo'=>'','enviar_apos_documentos'=>false,
+            'whatsapp_url'=>'','whatsapp_token'=>'','whatsapp_ativo'=>false,'whatsapp_site'=>''],(array)get_option(Coligadas::option('ederp_assinatura'),[]));
     }
 
     public static function publicData():array
@@ -20,6 +21,8 @@ final class Settings
         $s=self::read();
         return ['base'=>$s['base'],'usuario'=>$s['usuario'],'tem_senha'=>$s['senha']!=='','tem_segredo'=>$s['segredo']!=='',
             'enviar_apos_documentos'=>(bool)$s['enviar_apos_documentos'],
+            'whatsapp_url'=>$s['whatsapp_url'],'whatsapp_token_configurado'=>$s['whatsapp_token']!=='',
+            'whatsapp_ativo'=>self::whatsAppEnabled($s),
             'retorno'=>rest_url('erp-educacional/v1/assinatura-eletronica/retorno')];
     }
 
@@ -47,8 +50,28 @@ final class Settings
         $s['base']=$base;$s['usuario']=$user;
         if(array_key_exists('enviar_apos_documentos',$data))$s['enviar_apos_documentos']=$data['enviar_apos_documentos']===true;
         if($s['enviar_apos_documentos']&&$s['senha']==='')throw new RuleViolation('Configure a senha de aplicativo para ativar o envio automático.');
+        if(array_key_exists('whatsapp_ativo',$data)){
+            $nx=rtrim(trim((string)($data['whatsapp_url']??'')),'/');
+            if($nx!==''&&!preg_match('~^https://appapi\.nxsystems\.com\.br/v2/api/external/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$~iD',$nx))
+                throw new RuleViolation('Informe a URL da API externa NX Systems com o ApiID.');
+            $token=trim((string)($data['whatsapp_token']??''));
+            if($token!==''&&!preg_match('/^[!-~]{1,1024}$/D',$token))throw new RuleViolation('Informe um token Bearer válido.');
+            if(($nx!==$s['whatsapp_url']||($s['whatsapp_site']!==''&&$s['whatsapp_site']!==home_url('/')))&&$token==='')$s['whatsapp_token']='';
+            if($token!=='')$s['whatsapp_token']=EncryptedSettings::encrypt($token);
+            $s['whatsapp_url']=$nx;
+            $s['whatsapp_ativo']=$data['whatsapp_ativo']===true;
+            if($s['whatsapp_ativo']&&($nx===''||$s['whatsapp_token']===''||$s['senha']===''))
+                throw new RuleViolation('Preencha a URL e o token da API do WhatsApp e confira a credencial da assinatura.');
+            $s['whatsapp_site']=home_url('/');
+        }
         update_option(Coligadas::option('ederp_assinatura'),$s,false);
+        if(array_key_exists('whatsapp_ativo',$data)&&self::whatsAppEnabled($s))Notifications::wakeWhatsApp();
         return self::publicData();
+    }
+
+    public static function whatsAppEnabled(array $s):bool
+    {
+        return $s['whatsapp_ativo']&&$s['whatsapp_site']===home_url('/')&&$s['whatsapp_url']!==''&&$s['whatsapp_token']!=='';
     }
 
     public static function reveal(string $value):string

@@ -43,3 +43,8 @@
 .erp-contract-approved small{display:block;color:var(--j-muted,#526a63);overflow-wrap:anywhere}
 .erp-contract-dialog .erp-contract-approved label.erp-contract-selection{display:flex;align-items:center;gap:.65rem;cursor:pointer}
 .erp-contract-dialog .erp-contract-approved input[type=checkbox]{width:18px;height:18px;min-height:18px;flex:0 0 18px;margin:0}
+.erp-signature-whatsapp{display:grid;gap:12px;min-width:0;border:1px solid var(--j-line,#c5d9cf);border-radius:12px;padding:16px;grid-column:1/-1}
+.erp-signature-whatsapp legend{padding:0 .35rem;font-weight:700}
+.erp-signature-whatsapp p{margin:0}
+.erp-contract-dialog .erp-signature-whatsapp .erp-contract-selection{display:flex;align-items:center;gap:.6rem}
+.erp-contract-dialog .erp-signature-whatsapp input[type=checkbox]{width:18px;height:18px;min-height:18px;flex:0 0 18px;margin:0}

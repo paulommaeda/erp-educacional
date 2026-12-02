@@ -11,7 +11,7 @@ final class ContractSignatures
     public const PLACEHOLDER='Contrato registrado pela secretaria.';
     private const OPEN=['preparado','draft','sent','viewed'];
     private const TERMINAL=['signed','expired','cancelled'];
-    private const PUBLIC_FIELDS='idenvio,revisao,referencia,uuid,situacao,original_hash,final_hash,assinado_em,vinculado,criado_em';
+    private const PUBLIC_FIELDS='idenvio,revisao,referencia,uuid,situacao,original_hash,final_hash,assinado_em,vinculado,criado_em,whatsapp_situacao';
 
     public function __construct(private Store $db) {}
 
@@ -26,6 +26,11 @@ final class ContractSignatures
     {
         $fields=['numero','termo_snapshot','formato_texto','versao_termo','idmodelo','modelo_nome_snapshot','modelo_versao_snapshot','codpessoa_rf_atual'];
         return hash('sha256',wp_json_encode(array_map(static fn($key)=>(string)($c[$key]??''),$fields)));
+    }
+
+    public static function matchesRevision(array $contract,array $attempt):bool
+    {
+        return hash_equals($attempt['revisao_hash'],self::fingerprint($contract));
     }
 
     public function listing(int $id):array
@@ -254,6 +259,14 @@ final class ContractSignatures
             $order=['preparado'=>0,'draft'=>1,'sent'=>2,'viewed'=>3];
             if(isset($order[$status])&&$order[$status]<($order[$row['situacao']]??0))return;
             $values=['uuid'=>$uuid,'situacao'=>$status,'assinado_em'=>$signed,'final_hash'=>$final,'pedido_json'=>null,'consultar_apos'=>gmdate('Y-m-d H:i:s',time()+3600)];
+            if(in_array($status,['sent','viewed'],true)&&in_array($row['situacao'],['preparado','draft'],true)
+                &&$row['whatsapp_situacao']===null&&Settings::whatsAppEnabled(Settings::read())){
+                $values['whatsapp_situacao']='pendente';
+                $values['whatsapp_tentar_em']=gmdate('Y-m-d H:i:s');
+                $this->db->onCompletion(static function(bool $committed):void{
+                    if($committed)\EducacionalERP\Infrastructure\Signature\Notifications::wakeWhatsApp();
+                });
+            }
             if($event!==null)$values['evento']=$event;
             if($status==='signed'&&!ContractText::signed($c)&&empty($c['excluido_em'])&&$c['status']==='ativo'&&hash_equals($row['revisao_hash'],self::fingerprint($c))){
                 $mark=['assinado_em'=>$signed,'assinado_por_wp_user_id'=>null,'assinado_por_nome'=>$row['responsavel_nome'],

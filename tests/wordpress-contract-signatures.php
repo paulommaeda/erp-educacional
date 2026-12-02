@@ -41,6 +41,7 @@ $prefix=$wpdb->prefix;$saved=[];$actor=0;$tag=bin2hex(random_bytes(4));
 foreach(['ederp_schema_version','ederp_schema_error','ederp_schema_integrity','ederp_schema_attempt_release','ederp_assinatura','ederp_pontualidade',SchoolIdentity::option(),'edu_sign_schema','edu_sign_settings'] as $k)$saved[$k]=get_option($k,null);
 $key=static fn()=>bin2hex(random_bytes(16));$secret=$key().$key();$base='https://signing.example.test/wp-json/edu-sign/v1';$callback='https://erp.example.test/wp-json/erp-educacional/v1/assinatura-eletronica/retorno';
 $otp='';$delivered=[];$issuedBodies=[];$dropNext=false;$offlineIssue=false;$failDownload=false;$blocked=false;$deliverNow=true;
+$nx='https://appapi.nxsystems.com.br/v2/api/external/11111111-2222-4333-8444-555555555555';$whatsApp=[];$nxResponse=202;
 add_filter('pre_wp_mail',static function($pre,$mail)use(&$otp){if(preg_match('/([0-9]{6})\./u',$mail['message'],$m))$otp=$m[1];return true;},999,2);
 try{
     $wpdb->prefix='es_'.$tag.'_';$db=new Database($wpdb);$previous=$db->schema();unset($previous['assinatura_envios']);$db=fixtureM($previous);
@@ -54,8 +55,9 @@ try{
     $ops=new Operations($db);$access=new Access($db);$academic=new AcademicService($db,$ops);$cat=new CatalogService($db,$ops);
     rest_get_server();(new Controller($db,$access,$academic,$cat,new FinanceService($db,$ops),new ExportService($db),new RenewalService($db,$ops,$academic,$access),new StudentWorkflow($db,$ops,$cat,$academic)))->register();
     Notifications::routes($db);
-    add_filter('pre_http_request',static function($unused,$args,$url)use($base,$callback,$user,$actor,&$delivered,&$issuedBodies,&$dropNext,&$offlineIssue,&$failDownload,&$blocked,&$deliverNow){
+    add_filter('pre_http_request',static function($unused,$args,$url)use($base,$callback,$user,$actor,&$delivered,&$issuedBodies,&$dropNext,&$offlineIssue,&$failDownload,&$blocked,&$deliverNow,$nx,&$whatsApp,&$nxResponse){
         $result=static fn($code,$body)=>['response'=>['code'=>$code,'message'=>'Teste'],'body'=>$body,'headers'=>[]];
+        if($url===$nx.'/'){$whatsApp[]=$args;return $nxResponse===0?new WP_Error('test_timeout','timeout'):$result($nxResponse,'{}');}
         $prior=get_current_user_id();
         try{
             if($url===$callback){
@@ -72,7 +74,10 @@ try{
             wp_set_current_user($manager->ID);
             $path='edu-sign/v1'.substr($url,strlen($base));$isIssue=$path==='edu-sign/v1/contracts'&&$args['method']==='POST';
             if($isIssue&&$offlineIssue){$offlineIssue=false;return new WP_Error('offline','Emissão interrompida antes do envio.');}
-            $r=sigReq($path,$args['method'],null,[],$args['body']?:null);
+            $signingHome=static fn($url)=>preg_replace('~^https?://[^/]+~','https://signing.example.test',$url);
+            add_filter('home_url',$signingHome);
+            try{$r=sigReq($path,$args['method'],null,[],$args['body']?:null);}
+            finally{remove_filter('home_url',$signingHome);}
             if($isIssue){$issuedBodies[]=json_decode($args['body'],true);if($dropNext){$dropNext=false;return new WP_Error('timeout','Resposta perdida após aceite.');}}
             $data=$r->get_data();
             if($failDownload&&is_string($data))$data.='alterado';
@@ -237,11 +242,48 @@ try{
     $runAuto();$runAuto();
     sigCheck(count($issuedBodies)===$beforeBatch+1&&end($issuedBodies)['student_ref']==='000129'
         &&sigReq($approvedPath)->get_data()['items']===[],'cron envia uma única vez ao responsável do contrato histórico');
+    $db->update('pessoas',$f['responsible'],['telefone'=>'(41) 99999-1234']);
+    $waConfig=['base'=>$base,'usuario'=>$user,'whatsapp_url'=>$nx,'whatsapp_ativo'=>true];
+    sigCheck(sigReq($config,'POST',$waConfig)->get_status()===422,'WhatsApp exige o token antes de ativar');
+    $wa=sigPass(sigReq($config,'POST',$waConfig+['whatsapp_token'=>'token-ficticio-convite']),'administrador ativa WhatsApp para convites');
+    sigCheck($wa['whatsapp_ativo']&&$wa['whatsapp_token_configurado']&&!isset($wa['whatsapp_token'])
+        &&!str_contains(wp_json_encode(get_option('ederp_assinatura')),'token-ficticio-convite'),'token é cifrado e não retorna à interface');
+    $withWA=$make('000132');$pathWA=$root.'contratos/'.$withWA['idcontrato'].'/assinatura';
+    $waJob=sigPass(sigReq($pathWA.'/enviar','POST',['versao'=>$withWA['versao']]),'contrato é enviado pelo fluxo de assinatura normal')['items'][0];
+    sigCheck($waJob['situacao']==='sent'&&$waJob['whatsapp_situacao']==='pendente'&&$whatsApp===[],'convite WhatsApp entra em fila após confirmação do provedor');
+    wp_set_current_user(0);
+    sigCheck(sigReq('edu-sign/v1/contracts/'.$waJob['uuid'].'/invitation')->get_status()===401
+        ||sigReq('edu-sign/v1/contracts/'.$waJob['uuid'].'/invitation')->get_status()===403,'link individual exige credencial do gestor');
+    wp_set_current_user($admin->ID);
+    sigReq($config,'POST',array_replace($waConfig,['whatsapp_ativo'=>false]));
+    wp_set_current_user(0);do_action(Notifications::WHATSAPP_HOOK);wp_set_current_user($admin->ID);
+    sigCheck($whatsApp===[]&&sigReq($pathWA)->get_data()['items'][0]['whatsapp_situacao']==='pendente','desativar WhatsApp pausa a fila');
+    $emailOnly=$make('000133');
+    $emailJob=sigReq($root.'contratos/'.$emailOnly['idcontrato'].'/assinatura/enviar','POST',['versao'=>$emailOnly['versao']])->get_data()['items'][0];
+    sigCheck($emailJob['situacao']==='sent'&&$emailJob['whatsapp_situacao']===null,'desativar WhatsApp preserva envio de novos contratos por e-mail');
+    sigReq($config,'POST',$waConfig);
+    wp_set_current_user(0);do_action(Notifications::WHATSAPP_HOOK);do_action(Notifications::WHATSAPP_HOOK);wp_set_current_user($admin->ID);
+    $sentWA=sigReq($pathWA)->get_data()['items'][0];$nxBody=json_decode($whatsApp[0]['body']??'{}',true);
+    sigCheck(count($whatsApp)===1&&$sentWA['whatsapp_situacao']==='enviado'&&$nxBody['number']==='5541999991234'
+        &&str_contains($nxBody['body'],'https://signing.example.test/?edu_sign='.$waJob['uuid'].'#')
+        &&$whatsApp[0]['headers']['Authorization']==='Bearer token-ficticio-convite','WhatsApp envia o link individual uma vez para o responsável atual');
+    sigCheck(!str_contains(wp_json_encode(sigReq($pathWA)->get_data()),'#'.EduSign\Contracts::invite(EduSign\Store::contract($waJob['uuid']))),
+        'link individual não aparece na API de consulta do ERP');
+    $retryWA=$make('000134');$retryPath=$root.'contratos/'.$retryWA['idcontrato'].'/assinatura';
+    $retryJob=sigReq($retryPath.'/enviar','POST',['versao'=>$retryWA['versao']])->get_data()['items'][0];
+    $nxResponse=429;do_action(Notifications::WHATSAPP_HOOK);
+    sigCheck(sigReq($retryPath)->get_data()['items'][0]['whatsapp_situacao']==='pendente','limite temporário da NX Systems mantém a mensagem na fila');
+    $db->query('UPDATE '.$db->table('assinatura_envios').' SET whatsapp_tentar_em=UTC_TIMESTAMP() WHERE idenvio=%d',[(int)$retryJob['idenvio']]);
+    $nxResponse=0;do_action(Notifications::WHATSAPP_HOOK);do_action(Notifications::WHATSAPP_HOOK);
+    sigCheck(count($whatsApp)===3&&sigReq($retryPath)->get_data()['items'][0]['whatsapp_situacao']==='incerto'
+        &&json_decode($whatsApp[1]['body'],true)['externalKey']===json_decode($whatsApp[2]['body'],true)['externalKey'],
+        'timeout ambíguo fica a confirmar e a fila mantém a referência da mensagem');
     sigCheck(!$blocked,'todo o transporte ocorreu entre as rotas locais das duas extensões');
     echo "WORDPRESS_CONTRACT_SIGNATURES_OK: $checks verificações / WordPress $wp_version / MariaDB ".$wpdb->db_version()." / Assinatura ".EduSign\VERSION."\n";
 }finally{
     wp_clear_scheduled_hook(Notifications::HOOK);
     wp_clear_scheduled_hook(Notifications::AUTO_HOOK);
+    wp_clear_scheduled_hook(Notifications::WHATSAPP_HOOK);
     wp_set_current_user($admin->ID);if(is_int($actor)&&$actor)wp_delete_user($actor);$wpdb->prefix=$prefix;
     foreach($saved as $name=>$value){if($value===null)delete_option($name);else update_option($name,$value,false);}
 }
