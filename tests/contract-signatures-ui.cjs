@@ -42,10 +42,16 @@ function click(root, label) {
     for(const name of ['senha','segredo'])assert.equal(form.querySelector('[name='+name+']').value,'');
     const automatic = form.querySelector('[name=enviar_apos_documentos]');
     assert.equal(automatic.checked,false);
+    assert.equal(form.querySelector('[name=whatsapp_ativo]').checked,false);
+    assert.equal(form.querySelector('[name=whatsapp_token]').type,'password');
+    form.querySelector('[name=whatsapp_url]').value='https://appapi.nxsystems.com.br/v2/api/external/11111111-2222-4333-8444-555555555555';
+    form.querySelector('[name=whatsapp_ativo]').click();
     automatic.click();
     form.requestSubmit();await wait();
     assert.equal(calls.find(c=>c.body).body.base,settings.base);
     assert.equal(calls.find(c=>c.body).body.enviar_apos_documentos,true);
+    assert.equal(calls.find(c=>c.body).body.whatsapp_ativo,true);
+    assert.equal(calls.find(c=>c.body).body.whatsapp_token,'');
     click(x.d,'Configurar assinatura eletrônica');await wait();
     assert.equal(x.d.querySelector('dialog [name=enviar_apos_documentos]').checked,true);
     x.d.querySelector('dialog').close();

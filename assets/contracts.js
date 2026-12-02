@@ -415,7 +415,17 @@
       automatic.type='checkbox';automatic.name='enviar_apos_documentos';automatic.checked=!!config.enviar_apos_documentos;
       automaticLabel.append(automatic,h('span','Enviar automaticamente após a aprovação de todos os documentos obrigatórios'));
       form.append(base.node,user.node,password.node,secret.node,callback.node,h('p','No site de assinaturas, cadastre esta URL e o mesmo segredo em Contratos educacionais → Configurações → Retorno ao ERP Educacional.'),automaticLabel);
-      m.content.append(form);bind(m,form,'assinatura-eletronica/configuracao',()=>({base:base.input.value,usuario:user.input.value,senha:password.input.value,segredo:secret.input.value,enviar_apos_documentos:automatic.checked}),async()=>{notice.textContent='Integração de assinatura salva para esta coligada.';});
+      const whatsapp=h('fieldset',undefined,'erp-signature-whatsapp'),waLabel=h('label',undefined,'erp-contract-selection'),waActive=h('input');
+      const waUrl=field('whatsapp_url','URL da API NX Systems',config.whatsapp_url,'url',false);
+      const waToken=field('whatsapp_token','Token Bearer','','password',false);
+      waUrl.input.placeholder='https://appapi.nxsystems.com.br/v2/api/external/{ApiID}';
+      waToken.input.autocomplete='new-password';
+      if(config.whatsapp_token_configurado)waToken.input.placeholder='Preenchido. Deixe em branco para manter.';
+      waActive.type='checkbox';waActive.name='whatsapp_ativo';waActive.checked=!!config.whatsapp_ativo;
+      waLabel.append(waActive,h('span','Enviar convite de assinatura também pelo WhatsApp'));
+      whatsapp.append(h('legend','WhatsApp'),waLabel,waUrl.node,waToken.node,h('p','O convite segue para o telefone do responsável financeiro. O código de assinatura é enviado por e-mail.'));
+      form.append(whatsapp);
+      m.content.append(form);bind(m,form,'assinatura-eletronica/configuracao',()=>({base:base.input.value,usuario:user.input.value,senha:password.input.value,segredo:secret.input.value,enviar_apos_documentos:automatic.checked,whatsapp_ativo:waActive.checked,whatsapp_url:waUrl.input.value,whatsapp_token:waToken.input.value}),async()=>{notice.textContent='Integração de assinatura salva para esta coligada.';});
     }catch(error){m.status.textContent=error.message;}
   }
   function approvedContracts(){
@@ -503,6 +513,8 @@
       for(const row of rows){
         const item=h('article',undefined,'erp-scholarship-card'),ref=path+'/'+row.idenvio;
         item.append(h('strong','Revisão '+row.revisao+' · '+(signatureLabels[row.situacao]||row.situacao)),h('p','Referência '+row.referencia));
+        const whatsappLabels={pendente:'Na fila',preparando:'Preparando convite',enviando:'Enviando',enviado:'Aceito pela NX Systems',falha:'Falha no envio',incerto:'Envio a confirmar na NX Systems',cancelado:'Convite indisponível'};
+        if(whatsappLabels[row.whatsapp_situacao])item.append(h('p','WhatsApp · '+whatsappLabels[row.whatsapp_situacao]));
         if(row.uuid)item.append(h('p','Protocolo '+row.uuid));
         if(pendingSignature.has(row.situacao)){
           item.append(button('Consultar situação',()=>run(async()=>refresh(await api(ref+'/consultar',{})))));

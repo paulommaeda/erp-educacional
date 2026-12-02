@@ -6,11 +6,11 @@ use EducacionalERP\Domain\RuleViolation;
 
 final class Client
 {
-    public static function request(string $base,string $path,string $method='GET',?string $json=null,bool $pdf=false):array
+    public static function request(string $base,string $path,string $method='GET',?string $json=null,bool $pdf=false,int $timeout=25):array
     {
         $s=Settings::read();
         if($base===''||$base!==$s['base'])throw new RuleViolation('Confira a URL configurada nesta coligada. Esta revisão pertence ao site de assinaturas usado na emissão.');
-        $options=['method'=>$method,'redirection'=>0,'sslverify'=>true,'timeout'=>25,'limit_response_size'=>$pdf?33554433:131073,
+        $options=['method'=>$method,'redirection'=>0,'sslverify'=>true,'timeout'=>$timeout,'limit_response_size'=>$pdf?33554433:131073,
             'headers'=>['Accept'=>$pdf?'application/pdf':'application/json','Authorization'=>'Basic '.base64_encode($s['usuario'].':'.Settings::reveal($s['senha']))]];
         if($json!==null){$options['headers']['Content-Type']='application/json';$options['body']=$json;}
         $response=wp_safe_remote_request($base.$path,$options);

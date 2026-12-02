@@ -1,4 +1,6 @@
-# ERP Educacional - 0.19.77
+# ERP Educacional - 0.19.78
+
+Em **Contratos → Configurar assinatura eletrônica → WhatsApp**, o administrador pode habilitar o convite de assinatura pela API NX Systems por coligada. Informe a URL externa da API e o token Bearer. Atualize também o plugin Assinatura Eletrônica Educacional para 1.1.3. O envio por e-mail continua independente, e a ficha do contrato mostra a situação do WhatsApp.
 
 Em **Sua família na escola**, o responsável com vínculo vigente pode abrir **Dados do aluno → Alterar foto** e salvar uma imagem JPG, PNG ou WebP de até 5 MB. O cartão do aluno é atualizado após o envio.
 
