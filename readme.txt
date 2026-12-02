@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.81
+Stable tag: 0.19.82
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,11 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.82 =
+* Faixas de aula por curso e turno, com migração das faixas anteriores para os turnos já vinculados e formulário adaptado a telas menores.
+* Turno visível na lista de turmas e editável em turmas com matrículas, com ajuste das aulas cadastradas às faixas do turno de destino.
+* Coluna Vagas mostra ocupação e capacidade por turma e período letivo.
 
 = 0.19.81 =
 * Faixas de aula compartilhadas por curso, com horários semanais distribuídos por turma.

@@ -11,7 +11,7 @@ final class Curriculum
     public function listing():array
     {
         $out=[];foreach(array_keys(self::TABLES) as $t)$out[$t]=$this->db->rows('SELECT * FROM '.$this->db->table($t).' WHERE codcoligada=%d ORDER BY '.self::TABLES[$t],[Coligadas::current()]);
-        foreach(['cursos','turmas','periodos_letivos','tipos_disciplina'] as $t)$out[$t]=$this->db->rows('SELECT * FROM '.$this->db->table($t).' WHERE codcoligada=%d',[Coligadas::current()]);
+        foreach(['cursos','turnos','turmas','periodos_letivos','tipos_disciplina'] as $t)$out[$t]=$this->db->rows('SELECT * FROM '.$this->db->table($t).' WHERE codcoligada=%d',[Coligadas::current()]);
         foreach($out['professores'] as &$p){$person=$this->db->get('pessoas',(int)$p['codpessoa']);$p['nome']=$person['nome'];$p['email']=$person['email']??'';$p['data_nascimento']=$person['data_nascimento']??null;$p['usuario']=(new Accounts($this->db))->summary((int)$p['codpessoa'])['user_login']??'';$p['foto_url']=!empty($person['foto_attachment_id'])?wp_get_attachment_image_url((int)$person['foto_attachment_id'],'thumbnail'):null;}unset($p);return $out;
     }
 

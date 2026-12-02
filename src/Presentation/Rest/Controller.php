@@ -179,8 +179,9 @@ final class Controller
         $schedule=new \EducacionalERP\Application\ClassSchedule($this->db);
         $this->route('/curriculo/turmas/'.$id.'/horario','GET',fn()=>Access::isAdmin()||current_user_can('erp_gerenciar_academico'),fn($r)=>$schedule->read((int)$r['id']));
         $this->route('/curriculo/turmas/'.$id.'/horario','POST',fn()=>Access::isAdmin(),fn($r)=>$schedule->save((int)$r['id'],$this->payload($r),$this->key($r)));
-        $this->route('/curriculo/cursos/'.$id.'/faixas-aula','GET',fn()=>Access::isAdmin(),fn($r)=>$schedule->readCoursePeriods((int)$r['id']));
-        $this->route('/curriculo/cursos/'.$id.'/faixas-aula','POST',fn()=>Access::isAdmin(),fn($r)=>$schedule->saveCoursePeriods((int)$r['id'],$this->payload($r),$this->key($r)));
+        $periodRoute='/curriculo/cursos/'.$id.'/turnos/(?P<turno>[1-9][0-9]{0,17})/faixas-aula';
+        $this->route($periodRoute,'GET',fn()=>Access::isAdmin(),fn($r)=>$schedule->readCoursePeriods((int)$r['id'],(int)$r['turno']));
+        $this->route($periodRoute,'POST',fn()=>Access::isAdmin(),fn($r)=>$schedule->saveCoursePeriods((int)$r['id'],(int)$r['turno'],$this->payload($r),$this->key($r)));
         $this->route('/curriculo/(?P<tipo>subtipos_disciplina|disciplinas|grades_curriculares|grade_disciplinas|turma_grades|professores|professor_disciplinas|professor_turmas|professor_valores_hora)','POST',fn()=>Access::isAdmin(),fn($r)=>$curriculum->save($r['tipo'],$this->payload($r),$this->key($r)));
         $this->route('/curriculo/(?P<tipo>subtipos_disciplina|disciplinas|grades_curriculares|grade_disciplinas|turma_grades|professores|professor_disciplinas|professor_turmas|professor_valores_hora)/'.$id.'/excluir','POST',fn()=>Access::isAdmin(),fn($r)=>$curriculum->remove($r['tipo'],(int)$r['id'],$this->payload($r),$this->key($r)));
         $extra=new \EducacionalERP\Application\AdditionalFields($this->db);
@@ -494,7 +495,17 @@ final class Controller
         if($name!=='pessoas'){$where.=($where?' AND ':' WHERE ').'codcoligada=%d';$args[]=\EducacionalERP\Application\Coligadas::current();}
         $order=$name==='turmas'?'nome ASC, codigo ASC, idturma ASC':"$pk DESC";
         $count=$this->db->row("SELECT COUNT(*) AS n FROM $t$where",$args);
-        $rows=$this->db->rows("SELECT * FROM $t$where ORDER BY $order LIMIT 20 OFFSET %d",array_merge($args,[($page-1)*20]));
+        $from=$t;$fields='*';
+        if($name==='turmas'){
+            $from.=' t';
+            $enrollments=$this->db->table('matriculas');
+            $shifts=$this->db->table('turnos');
+            $occupying=\EducacionalERP\Domain\EnrollmentStatus::sql();
+            $fields="t.*, (SELECT u.nome FROM $shifts u WHERE u.codcoligada=t.codcoligada AND u.idturno=t.idturno) AS turno_nome,
+                (SELECT COUNT(*) FROM $enrollments m WHERE m.codcoligada=t.codcoligada AND m.codperiodo=t.codperiodo
+                    AND m.idturma_atual=t.idturma AND m.excluido_em IS NULL AND m.status IN $occupying) AS vagas_preenchidas";
+        }
+        $rows=$this->db->rows("SELECT $fields FROM $from$where ORDER BY $order LIMIT 20 OFFSET %d",array_merge($args,[($page-1)*20]));
         if($name==='periodos_letivos')foreach($rows as &$row){$row['proximo_periodo_nome']=empty($row['codperiodo_proximo'])?'Não definido':$this->db->get('periodos_letivos',(int)$row['codperiodo_proximo'])['descricao'];}unset($row);
         if($name==='planos_pagamento')foreach($rows as &$row){$row['periodo_nome']=empty($row['codperiodo'])?'Não definido — editar':$this->db->get('periodos_letivos',(int)$row['codperiodo'])['descricao'];}unset($row);
         if($name==='turmas')foreach($rows as &$row){if(!empty($row['idturma_proxima'])){$row['proxima_turma']=$this->db->get('turmas',(int)$row['idturma_proxima']);}}unset($row);
