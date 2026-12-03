@@ -349,7 +349,7 @@ final class Controller
         $period=SchoolSettings::resolve($r->get_param('codperiodo'));if($period){$join.=' AND m.codperiodo=%d';$args[]=$period;}
         $search=trim((string)$r->get_param('search'));if($search!==''){$join.=' AND (p.nome LIKE %s OR a.ra LIKE %s)';$term='%'.$this->db->wp->esc_like($search).'%';$args[]=$term;$args[]=$term;}
         $page=max(1,(int)$r->get_param('page'));$total=(int)$this->db->row('SELECT COUNT(*) AS n'.$join,$args)['n'];
-        return ['items'=>$this->db->rows('SELECT c.idcontrato,c.numero,a.ra,p.nome AS aluno,t.nome AS turma,pl.codigo AS periodo,c.plano_nome_snapshot AS plano,c.valor_original_total,c.valor_liquido_total,c.quantidade_parcelas,c.primeiro_vencimento'.$join.' ORDER BY c.idcontrato LIMIT 20 OFFSET %d',[...$args,($page-1)*20]),'total'=>$total,'page'=>$page];
+        return ['items'=>$this->db->rows('SELECT c.idcontrato,c.numero,a.idaluno,a.ra,p.nome AS aluno,t.nome AS turma,pl.codigo AS periodo,c.plano_nome_snapshot AS plano,c.valor_original_total,c.valor_liquido_total,c.quantidade_parcelas,c.primeiro_vencimento'.$join.' ORDER BY c.idcontrato LIMIT 20 OFFSET %d',[...$args,($page-1)*20]),'total'=>$total,'page'=>$page];
     }
     public function financialOptions(int $student): array
     {
@@ -490,6 +490,9 @@ final class Controller
         if($q!=='') { $where=" WHERE $col LIKE %s"; $args[]='%'.$this->db->wp->esc_like($q).'%'; }
         if($name==='pessoas' && ($code=trim(sanitize_text_field((string)$r->get_param('codigo'))))!==''){
             $where.=($where?' AND ':' WHERE ').'codigo_pessoa=%s';$args[]=\EducacionalERP\Domain\CadastroText::upper($code);
+        }
+        if($name==='pessoas'&&$r->get_param('codpessoa')!==null){
+            $where.=($where?' AND ':' WHERE ').'codpessoa=%d';$args[]=Input::id($r->get_param('codpessoa'));
         }
         if(in_array($name,['turmas','planos_pagamento'],true) && ($period=SchoolSettings::forViewer($r->get_param('codperiodo')))){$where.=($where?' AND ':' WHERE ').'codperiodo=%d';$args[]=$period;}
         if($name==='turmas' && $r->get_param('idcurso')){$where.=($where?' AND ':' WHERE ').'idcurso=%d';$args[]=Input::id($r->get_param('idcurso'));}

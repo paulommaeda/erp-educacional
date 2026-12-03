@@ -22,7 +22,7 @@ final class EducbankIntegration
         Access::requireAdmin();$s=Settings::read(Coligadas::current());$args=$this->scope($s,Coligadas::current());$where='q.codcoligada=%d AND q.ambiente=%s AND q.tenant=%s';
         if($status!==''){if(!in_array($status,['pendente','sincronizado','erro','revisao','ignorado',EducbankOutbox::WAITING_SIGNATURE],true))throw new RuleViolation('Filtro inválido.');$where.=' AND q.status=%s';$args[]=$status;}
         $page=max(1,min(100000,$page));$q=$this->db->table('educbank_fila');$total=(int)$this->db->row("SELECT COUNT(*) AS n FROM $q q WHERE $where",$args)['n'];$args[]=($page-1)*20;
-        $rows=$this->db->rows("SELECT q.*,a.ra,p.nome AS aluno FROM $q q JOIN ".$this->db->table('matriculas').' m ON m.idmatricula=q.idmatricula JOIN '.$this->db->table('alunos').' a ON a.idaluno=m.idaluno JOIN '.$this->db->table('pessoas')." p ON p.codpessoa=a.codpessoa WHERE $where ORDER BY q.idintegracao DESC LIMIT 20 OFFSET %d",$args);
+        $rows=$this->db->rows("SELECT q.*,a.idaluno,a.ra,p.nome AS aluno FROM $q q JOIN ".$this->db->table('matriculas').' m ON m.idmatricula=q.idmatricula JOIN '.$this->db->table('alunos').' a ON a.idaluno=m.idaluno JOIN '.$this->db->table('pessoas')." p ON p.codpessoa=a.codpessoa WHERE $where ORDER BY q.idintegracao DESC LIMIT 20 OFFSET %d",$args);
         return ['items'=>$rows,'total'=>$total,'page'=>$page];
     }
     public function test():array

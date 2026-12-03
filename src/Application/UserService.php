@@ -23,6 +23,15 @@ final class UserService
             $last=get_user_meta((int)$u->ID,UserAccessLog::LAST,true);$last=is_string($last)&&$last!==''?$last:null;
             $items[]=['id'=>(int)$u->ID,'login'=>$u->user_login,'nome'=>$u->display_name,'email'=>$person['email']??$u->user_email,'roles'=>array_values($u->roles),'perfis'=>array_map(fn($r)=>wp_roles()->roles[$r]['name']??$r,$u->roles),'codpessoa'=>$link['codpessoa']??null,'convite'=>AccountInvitations::summary((int)$u->ID),'ultimo_acesso'=>$last,'ultimo_acesso_label'=>UserAccessLog::label($last),'version'=>$this->version($u,$person),'editavel'=>Access::isAdmin()||$safe];
         }
+        $people=array_values(array_filter(array_column($items,'codpessoa')));
+        if($people&&\EducacionalERP\Infrastructure\WordPress\MenuPolicy::can('alunos')){
+            $marks=implode(',',array_fill(0,count($people),'%d'));
+            $students=$this->db->rows('SELECT idaluno,codpessoa FROM '.$this->db->table('alunos').
+                " WHERE codcoligada=%d AND codpessoa IN ($marks)",[Coligadas::current(),...$people]);
+            $ids=array_column($students,'idaluno','codpessoa');
+            foreach($items as &$item)if(isset($ids[$item['codpessoa']]))$item['idaluno']=$ids[$item['codpessoa']];
+            unset($item);
+        }
         return ['role_options'=>Access::isAdmin()?$this->roleOptions():[],'items'=>$items,'total'=>(int)$query->get_total(),'page'=>$page,'permissions'=>['roles'=>Access::isAdmin()]+array_map(fn($a)=>UserPermissions::can($a),array_combine(array_keys(UserPermissions::ACTIONS),array_keys(UserPermissions::ACTIONS)))];
     }
     public function update(int $id,array $d,string $key):array {

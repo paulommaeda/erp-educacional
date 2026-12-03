@@ -57,7 +57,7 @@ final class AutomaticSignatures
             if($scanned===self::SCAN_SIZE||count($items)===self::PAGE_SIZE)break;
             $scanned++;$after=(int)$row['idcontrato'];
             if($this->ready($row)){
-                $items[]=array_intersect_key($row,array_flip(['idcontrato','numero','ra','aluno','periodo','turma']));
+                $items[]=array_intersect_key($row,array_flip(['idcontrato','idaluno','numero','ra','aluno','periodo','turma']));
             }
         }
         return ['items'=>$items,'proximo'=>$scanned<count($candidates)?(string)$after:null];

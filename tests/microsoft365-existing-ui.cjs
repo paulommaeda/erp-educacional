@@ -13,7 +13,7 @@ async function until(condition){
 (async()=>{
   const dom=new JSDOM('<main class="ederp" data-erp-screen="configuracoes"></main>',{url:'https://school.test/portal',runScripts:'outside-only'});
   const w=dom.window,d=w.document,calls=[],consultations=[];
-  let active=false;
+  let active=false,queueStatus='conferir';
   const config=()=>({ativo:active,credencial_pronta:true,tenant:'fixture-tenant',client:'fixture-client',dominio:'aluno.example.test',sku:'STANDARDWOFFPACK_STUDENT',versao:active?1:0});
   w.EDERP={root:'https://school.test/api/',front:true,portal:'/portal',caps:{admin:true}};
   w.EDERPModal={defer(){},success(){}};
@@ -26,10 +26,12 @@ async function until(condition){
         value=config();
       }else{
         consultations.push(u.searchParams.get('consulta'));
-        value={configuracao:{...config(),ativo:false,versao:0},periodos:[{codperiodo:8,codigo:'2027',descricao:'2027'},{codperiodo:9,codigo:'2028',descricao:'2028'}],periodo_atual:8,items:[],total:0};
+        value={configuracao:{...config(),ativo:false,versao:0},periodos:[{codperiodo:8,codigo:'2027',descricao:'2027'},{codperiodo:9,codigo:'2028',descricao:'2028'}],periodo_atual:8,
+          items:[{idconta:9,idaluno:42,nome:'ALUNO EM CONFERÊNCIA',upn:null,situacao:queueStatus,acao:'criar'}],total:1};
       }
     }
     else if(u.pathname.endsWith('/microsoft365/testar'))value={disponiveis:624};
+    else if(u.pathname.endsWith('/microsoft365/9/reprocessar')){queueStatus='pendente';value={reenfileirada:true};}
     else if(u.pathname.endsWith('/microsoft365/alunos-existentes')){
       if(options.method==='GET'){
         assert.equal(u.searchParams.get('codperiodo'),'8');
@@ -41,11 +43,17 @@ async function until(condition){
     }else throw Error('Unexpected '+u.pathname);
     return {ok:true,json:async()=>value};
   };
-  w.eval(fs.readFileSync(__dirname+'/../assets/workflow.js','utf8'));
+  for(const script of ['app.js','workflow.js'])w.eval(fs.readFileSync(__dirname+'/../assets/'+script,'utf8'));
   const button=label=>[...d.querySelectorAll('button')].find(el=>el.textContent===label);
   await until(()=>button('Microsoft 365')&&!button('Microsoft 365').disabled);
   button('Microsoft 365').click();
   await until(()=>button('Consultar alunos'));
+  const studentLink=d.querySelector('a.erp-record-link');
+  assert.equal(studentLink.textContent,'ALUNO EM CONFERÊNCIA');
+  assert.equal(studentLink.getAttribute('href'),'https://school.test/portal?erp_tela=alunos&aluno=42');
+  button('Reprocessar').click();
+  await until(()=>!button('Reprocessar'));
+  assert.match(d.body.textContent,/recolocado na fila/);
   assert.ok(d.body.textContent.includes('Alunos já matriculados'));
   assert.match(d.body.textContent,/Automação desativada/);
   assert.equal(button('Enfileirar alunos').disabled,true);

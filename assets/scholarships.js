@@ -53,7 +53,7 @@ async function studentPanel(area,id,changed=async()=>{}){
  const path='bolsas-alunos/'+id;
  async function load(result){
   const data=await api(path);
-  area.replaceChildren(h('h3',data.aluno.nome+' · RA '+data.aluno.ra),button('Cadastrar bolsa do aluno',()=>editGrant()));
+  const student=h('h3');student.append(window.EDERPRecordLinks?.student(data.aluno.idaluno,data.aluno.nome)??data.aluno.nome,' · RA '+data.aluno.ra);area.replaceChildren(student,button('Cadastrar bolsa do aluno',()=>editGrant()));
   if(result){
    const count=(n,one,many)=>n+' '+(Number(n)===1?one:many);
    const status=h('p',[count(result.contratos_atualizados,'contrato atualizado','contratos atualizados'),count(result.parcelas_alteradas,'parcela recalculada','parcelas recalculadas'),count(result.parcelas_preservadas,'parcela preservada','parcelas preservadas')].join(' · '));

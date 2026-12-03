@@ -34,7 +34,7 @@ async function studentDialog(conversation){
     Object.assign(conversation,detail);if(active?.idconversa===conversation.idconversa){Object.assign(active,detail);paintHeader();}paintList();
     content.replaceChildren();
     if(detail.aluno){
-      const student=detail.aluno,card=el('article',undefined,'erp-chat-student-card'),avatar=el('div',undefined,'erp-chat-student-avatar'),name=el('h3',student.nome);
+      const student=detail.aluno,card=el('article',undefined,'erp-chat-student-card'),avatar=el('div',undefined,'erp-chat-student-avatar'),name=el('h3');name.append(window.EDERPRecordLinks?.student(student.idaluno,student.nome)??student.nome);
       if(student.foto_url){const photo=el('img');photo.src=student.foto_url;photo.alt='Foto de '+student.nome;photo.addEventListener('error',()=>{photo.remove();avatar.textContent=firstName(student.nome).slice(0,1);},{once:true});avatar.append(photo);}
       else{avatar.textContent=firstName(student.nome).slice(0,1);avatar.setAttribute('aria-label','Aluno sem foto cadastrada');}
       const info=el('div');info.append(name,el('p','RA '+student.ra),el('p','Turma: '+(student.turmas?.length?student.turmas.map(t=>t.nome).join(' / '):'Sem turma no período vigente')));

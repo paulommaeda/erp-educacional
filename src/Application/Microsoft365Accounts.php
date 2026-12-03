@@ -121,16 +121,18 @@ final class Microsoft365Accounts
 
     public function dashboard(int $page):array
     {
-        Access::requireAdmin();$s=Settings::show();$table=$this->db->table(self::TABLE);$people=$this->db->table('pessoas');
+        Access::requireAdmin();$s=Settings::show();$table=$this->db->table(self::TABLE);$people=$this->db->table('pessoas');$students=$this->db->table('alunos');
         $page=max(1,min(100000,$page));
         $data=['configuracao'=>$s,'items'=>[],'total'=>0,'page'=>$page,'periodos'=>[],'periodo_atual'=>SchoolSettings::current()];
         if(!self::available())return $data;
         $data['periodos']=$this->db->rows('SELECT codperiodo,codigo,descricao FROM '.$this->db->table('periodos_letivos').
             ' WHERE codcoligada=%d AND data_fim >= %s ORDER BY data_inicio DESC,codperiodo DESC',[Coligadas::current(),Input::today()]);
         if(!Settings::bound()||$s['tenant']==='')return $data;
-        $data['items']=$this->db->rows("SELECT j.idconta,p.nome,j.upn,j.situacao,j.acao,j.erro,j.aviso_status
+        $data['items']=$this->db->rows("SELECT j.idconta,p.nome,j.upn,j.situacao,j.acao,j.erro,j.aviso_status,
+            (SELECT a.idaluno FROM $students a WHERE a.codpessoa=j.codpessoa
+             ORDER BY CASE WHEN a.codcoligada=%d THEN 0 ELSE 1 END,a.ativo DESC,a.idaluno LIMIT 1) AS idaluno
             FROM $table j JOIN $people p ON p.codpessoa=j.codpessoa
-            WHERE j.tenant=%s ORDER BY j.atualizado_em DESC,j.idconta DESC LIMIT 20 OFFSET %d",[$s['tenant'],($page-1)*20]);
+            WHERE j.tenant=%s ORDER BY j.atualizado_em DESC,j.idconta DESC LIMIT 20 OFFSET %d",[Coligadas::current(),$s['tenant'],($page-1)*20]);
         $data['total']=(int)$this->db->row("SELECT COUNT(*) AS n FROM $table WHERE tenant=%s",[$s['tenant']])['n'];
         foreach($data['items'] as &$item)if($item['situacao']==='ativa')$item['url_acesso']=Microsoft365Welcome::url((int)$item['idconta']);
         unset($item);
@@ -189,7 +191,7 @@ final class Microsoft365Accounts
         }
         $p=$this->db->get('pessoas',$person);
         if(!$row['upn']){
-            $domain=$settings['dominio'];$email=strtolower((string)$p['email']);
+            $domain=$settings['dominio'];$email=strtolower(trim((string)$p['email']));
             $row['upn']=$this->address($row,$p['nome'],$email,$domain,$client);
             $this->db->update(self::TABLE,(int)$row['idconta'],['upn'=>$row['upn']]);
         }
@@ -249,7 +251,6 @@ final class Microsoft365Accounts
     {
         $existing=$row['acao']==='incluir';
         $registered=str_ends_with($email,'@'.$domain);
-        if($registered&&!$existing)throw new RuleViolation('Já existe um e-mail institucional no cadastro. Confira a conta existente no Microsoft 365.');
         if($existing&&!$registered&&filter_var($email,FILTER_VALIDATE_EMAIL)&&$client->user($email))throw new RuleViolation('O e-mail cadastrado já tem uma conta no Microsoft 365. Confira essa conta antes de criar outro endereço.');
         if($registered){
             if(!filter_var($email,FILTER_VALIDATE_EMAIL)||!preg_match('/^[a-z0-9][a-z0-9._-]{0,63}$/D',strstr($email,'@',true)))throw new RuleViolation('O e-mail institucional cadastrado precisa de conferência.');

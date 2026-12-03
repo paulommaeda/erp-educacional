@@ -103,7 +103,7 @@
       for (const item of result.items) {
         const card = element('article', '', 'ederp-card erp-scholarship-list-item');
         const info = element('div');
-        info.append(element('strong', item.nome_aluno), element('p', item.protocolo + ' · ' + date(item.criado_em) + ' · ' + labels[item.situacao]
+        const name=element('strong');name.append(window.EDERPRecordLinks?.student(item.idaluno,item.nome_aluno)??item.nome_aluno);info.append(name, element('p', item.protocolo + ' · ' + date(item.criado_em) + ' · ' + labels[item.situacao]
           + (item.percentual_aprovado ? ' · ' + percent(item.percentual_aprovado) : '')
           + (item.idaluno ? '' : ' · Sem vínculo')
           + (item.situacao !== 'pendente' ? '' : item.conferido_em ? ' · Conferido pelo Comercial' : ' · Aguardando conferência')));
@@ -169,8 +169,10 @@
         group.append(element('h3', step.title), details); view.content.append(group);
       }
       const student = data.aluno;
-      view.content.append(element('h3', 'Aluno vinculado'), element('p', student
-        ? student.nome + ' · RA ' + student.ra + ' · ' + date(student.data_nascimento) : 'Aguardando vínculo manual.'));
+      const studentRecord=element('p');
+      if(student)studentRecord.append(window.EDERPRecordLinks?.student(student.idaluno,student.nome)??student.nome,' · RA '+student.ra+' · '+date(student.data_nascimento));
+      else studentRecord.textContent='Aguardando vínculo manual.';
+      view.content.append(element('h3','Aluno vinculado'),studentRecord);
       if (data.conferido_em) {
         view.content.append(element('p', 'Conferido pelo Comercial · ' + data.conferido_nome + ' · ' + date(data.conferido_em)));
       }

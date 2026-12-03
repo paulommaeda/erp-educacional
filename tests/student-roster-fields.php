@@ -28,6 +28,9 @@ $report=new EnrollmentReports($db);
 $fields=StudentRoster::fields(['3','0','1']);
 $rows=$report->students($fixture['period'],$fixture['class'],[],$fields);
 rosterCheck($fields===[0,1,3]&&$rows===[[['00042','ALUNO 00042','TURMA BOLSAS']]],'somente os dados selecionados aparecem e o RA mantém os zeros');
+$preview=$report->students($fixture['period'],$fixture['class'],[],$fields,true);
+rosterCheck((int)$preview[0]['idaluno']===(int)$student['idaluno']&&$preview[0]['lines']===$rows[0],
+    'prévia recebe o identificador da ficha e preserva as colunas do relatório');
 $fields=StudentRoster::fields(['0','5','6']);
 $rows=$report->students($fixture['period'],$fixture['class'],[],$fields);
 rosterCheck($rows===[[['00042','PAI A','contato0@example.test'],['','PAI B','contato1@example.test']]],

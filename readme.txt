@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.84
+Stable tag: 0.19.85
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,10 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.85 =
+* A criação automática de contas no Microsoft 365 confere o endereço institucional informado, inclusive ao reprocessar cadastros corrigidos.
+* Nomes de alunos abrem a ficha nas telas de gestão e nos relatórios. Responsáveis da ficha abrem o cadastro em Pessoas.
 
 = 0.19.84 =
 * Lista de contratos com estados de assinatura em cores e filtro para cada situação, incluindo o andamento do envio automático.

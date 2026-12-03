@@ -1,3 +1,10 @@
+.ederp .erp-record-link {
+  color: var(--j-action, #087862);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  overflow-wrap: anywhere;
+}
+
 .erp-record-panel {
   box-sizing: border-box;
   min-width: 0;

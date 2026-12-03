@@ -1,4 +1,6 @@
-# ERP Educacional - 0.19.84
+# ERP Educacional - 0.19.85
+
+Nas telas de gestão, clique no nome do aluno para abrir a ficha quando o perfil tiver acesso. Na aba **Pais e responsáveis**, o nome de cada responsável abre seu cadastro em **Pessoas**. Na **Fila do Microsoft 365**, é possível corrigir um endereço institucional na ficha e reprocessar a criação de uma conta cujo endereço ainda esteja pendente de definição.
 
 Em **Contratos → Contratos dos alunos**, a coluna **Envio para assinatura** usa rótulos coloridos para mostrar a situação da revisão mais recente ou a assinatura registrada na ficha. Use o filtro **Assinatura** para localizar contratos por situação. Em **Ações → Enviar lembrete**, escolha e-mail ou WhatsApp para encaminhar o convite vigente ao responsável financeiro. O mesmo botão fica na seção **Assinatura eletrônica** do contrato. O WhatsApp usa a configuração NX Systems da coligada. Os lembretes preservam a mesma revisão e o mesmo link de assinatura.
 
