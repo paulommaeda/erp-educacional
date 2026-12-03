@@ -4,6 +4,7 @@ namespace EducacionalERP\Application;
 
 use EducacionalERP\Domain\{EnrollmentStatus,Input,RuleViolation,Store};
 use EducacionalERP\Infrastructure\WordPress\{AccountInvitations,MenuPolicy};
+use EducacionalERP\Infrastructure\Educbank\Settings as EducbankSettings;
 use EducacionalERP\Infrastructure\Microsoft365\Settings as MailSettings;
 
 final class EnrollmentChecklist
@@ -56,7 +57,9 @@ final class EnrollmentChecklist
             array_push($args,$term,$term);
         }
         $total=(int)$this->db->row('SELECT COUNT(*) AS n'.$from,$args)['n'];
-        $summary=['total'=>$total,'page'=>$page,'per_page'=>self::PAGE_SIZE,'microsoft365'=>MailSettings::bound()&&MailSettings::read()['tenant']!==''];
+        $educbank=EducbankSettings::read($company);
+        $summary=['total'=>$total,'page'=>$page,'per_page'=>self::PAGE_SIZE,'microsoft365'=>MailSettings::bound()&&MailSettings::read()['tenant']!=='',
+            'educbank_ambiente'=>$educbank['ambiente']];
         $rows=$this->db->rows('SELECT a.idaluno,a.codpessoa,a.ra,a.tipo_aluno,p.nome AS aluno,t.nome AS turma,m.idmatricula,m.status'.$from.
             ' ORDER BY p.nome,a.ra,a.idaluno LIMIT %d OFFSET %d',[...$args,self::PAGE_SIZE,($page-1)*self::PAGE_SIZE]);
         if(!$rows)return ['items'=>[]]+$summary;
@@ -70,6 +73,7 @@ final class EnrollmentChecklist
         [$types,$uploads]=$this->documentData($ids,$company);
         $enrollmentIds=array_values(array_filter(array_column($rows,'idmatricula')));
         $signed=$this->signedContracts($enrollmentIds,$company);
+        $sentEducbank=$this->sentToEducbank($enrollmentIds,$company,$educbank);
         $items=[];
         foreach($rows as $row){
             $student=(int)$row['idaluno'];
@@ -101,6 +105,7 @@ final class EnrollmentChecklist
             $items[]=['ra'=>$row['ra'],'aluno'=>$row['aluno'],'turma'=>$row['turma'],'situacao'=>$row['status']??'aguardando_turma',
                 'matriculado'=>$enrolled,'documentos'=>$documents&&!$missing,'envio_usuario'=>!in_array(false,$sent,true),
                 'senha_alterada'=>!in_array(false,$password,true),'contrato_assinado'=>$enrolled&&isset($signed[$row['idmatricula']]),
+                'educbank_enviado'=>isset($sentEducbank[$row['idmatricula']]),
                 'envio_por_papel'=>$sent,'senha_por_papel'=>$password,'email_institucional'=>$mail[$row['codpessoa']]??null];
         }
         return ['items'=>$items]+$summary;
@@ -155,5 +160,17 @@ final class EnrollmentChecklist
     private static function slots(array $ids):string
     {
         return implode(',',array_fill(0,count($ids),'%d'));
+    }
+
+    private function sentToEducbank(array $ids,int $company,array $settings):array
+    {
+        $tenant=EducbankSettings::scope($settings)['tenant'];
+        if(!$ids||$tenant==='')return [];
+        $queue=$this->db->table('educbank_fila');$slots=self::slots($ids);
+        // A later update can put a previously confirmed enrollment back on the queue.
+        $rows=$this->db->rows("SELECT idlocal FROM $queue
+            WHERE codcoligada=%d AND ambiente=%s AND tenant=%s AND tipo='matricula' AND idlocal IN ($slots)
+              AND idremoto IS NOT NULL AND hash_sincronizado IS NOT NULL",[$company,$settings['ambiente'],$tenant,...$ids]);
+        return array_fill_keys(array_column($rows,'idlocal'),true);
     }
 }

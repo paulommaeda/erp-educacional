@@ -667,7 +667,11 @@
           return;
         }
         const mailColumn=['email_institucional','E-mail institucional',record=>check(record?.situacao==='ativa',record?.rotulo||'Aguardando criação')];
-        const grid=table(data.items,data.microsoft365?[...columns,mailColumn]:columns);grid.querySelector('table').setAttribute('aria-label','Checklist de matrículas');
+        const environment=data.educbank_ambiente==='sandbox'?'Sandbox':'Produção';
+        const educbankColumn=['educbank_enviado','Educbank',done=>check(done,done?'Matrícula confirmada no Educbank · '+environment:'Envio da matrícula sem confirmação')];
+        const visibleColumns=[...columns,educbankColumn];
+        if(data.microsoft365)visibleColumns.push(mailColumn);
+        const grid=table(data.items,visibleColumns);grid.querySelector('table').setAttribute('aria-label','Checklist de matrículas');
         result.replaceChildren(grid);
         info.textContent=data.total+' aluno(s) · Página '+page;
         previous.disabled=page<=1;next.disabled=page*data.per_page>=data.total;pager.hidden=previous.disabled&&next.disabled;
@@ -678,7 +682,7 @@
     form.addEventListener('submit',e=>{e.preventDefault();refresh();});
     classes();await refresh();
   }
-  async function enrollmentList(){const [config,filters]=await Promise.all([api('configuracoes'),api('matriculas/filtros')]);root.replaceChildren();const top=h('div',undefined,'ederp-tools');top.append(button('Matricular aluno',()=>batchEnrollment()),link('Checklist de matrículas','matriculas',{aba:'checklist'}));root.append(top,h('h1','Matrículas'));
+  async function enrollmentList(){const [config,filters]=await Promise.all([api('configuracoes'),api('matriculas/filtros')]);root.replaceChildren();const top=h('div',undefined,'ederp-tools erp-enrollment-actions');top.append(button('Matricular aluno',()=>batchEnrollment()),link('Checklist de matrículas','matriculas',{aba:'checklist'}));root.append(top,h('h1','Matrículas'));
     const f=h('form',undefined,'erp-filter-grid'),result=h('div',undefined,'erp-enrollment-directory'),nav=h('div',undefined,'ederp-tools');root.append(f,result,nav);let page=1,serial=0;
     const period=select('codperiodo','Período letivo',[['todos','Todos os períodos'],...config.periodos.map(p=>[String(p.codperiodo),p.codigo+' — '+p.descricao])],String(EDERP.period||config.codperiodo||'todos'));
     const course=select('idcurso','Curso',[['','Todos os cursos'],...filters.cursos.map(c=>[c.idcurso,c.nome])]),shift=select('idturno','Turno',[['','Todos os turnos'],...filters.turnos.map(t=>[t.idturno,t.nome])]),classroom=select('idturma','Turma',[['','Todas as turmas']]);

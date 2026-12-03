@@ -83,6 +83,23 @@ checkChecklist($row()['senha_alterada'],'uma pessoa com ambos os papéis atende 
 $db->update('contratos',(int)$enrollment['idcontrato'],['assinado_em'=>$date]);
 checkChecklist($row()['contrato_assinado'],'assinatura registrada para a matrícula selecionada completa a etapa');
 
+$educbank=['ambiente'=>'producao','sandbox'=>['tenant'=>'escola-teste'],'producao'=>['tenant'=>'escola']];
+update_option(Coligadas::option('ederp_educbank'),$educbank);
+$enrollmentId=(int)$enrollment['idmatricula'];
+$queue=['ambiente'=>'producao','tenant'=>'escola','tipo'=>'matricula','idlocal'=>$enrollmentId,'idmatricula'=>$enrollmentId,'external_id'=>(string)$enrollmentId];
+$uuid='00000000-0000-0000-0000-000000000001';
+$hash=str_repeat('a',64);
+$db->insert('educbank_fila',['ambiente'=>'sandbox','tenant'=>'escola-teste','idremoto'=>$uuid,'hash_sincronizado'=>$hash]+$queue);
+$db->insert('educbank_fila',['tipo'=>'fatura','idremoto'=>$uuid,'hash_sincronizado'=>$hash]+$queue);
+$job=$db->insert('educbank_fila',$queue);
+checkChecklist(!$row()['educbank_enviado'],'fila pendente, fatura confirmada e envio de sandbox não marcam a matrícula em produção');
+$db->update('educbank_fila',$job,['idremoto'=>$uuid]);
+checkChecklist(!$row()['educbank_enviado'],'identificador remoto sem confirmação da sincronização não completa a etapa');
+$db->update('educbank_fila',$job,['status'=>'sincronizado','hash_sincronizado'=>$hash]);
+checkChecklist($row()['educbank_enviado']&&!$checklist->listing($query)['items'][1]['educbank_enviado'],'check aparece apenas na matrícula confirmada');
+$db->update('educbank_fila',$job,['status'=>'pendente']);
+checkChecklist($row()['educbank_enviado'],'atualização pendente preserva a confirmação anterior da matrícula');
+
 wp_set_current_user($users['aluno']);
 rejectChecklist(fn()=>$checklist->listing($query),'perfil de família não pode consultar o checklist');
 checkChecklist(!MenuPolicy::route('/matriculas/checklist','GET'),'API aplica a política do menu Matrículas');
