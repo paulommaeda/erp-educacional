@@ -198,8 +198,23 @@ dialog.erp-external-dialog>.erp-feedback.error{background:#fff1f0;color:#a12828;
 .ederp.erp-record-back{margin:0;padding:0;max-width:none}
 .erp-record-back:has(>.erp-back-arrow[hidden]){display:none}
 .erp-context-selectors{align-items:stretch}
-.ederp .erp-student-header>div:not(.erp-avatar){min-width:0;flex:1}
+.ederp .erp-student-header>div:not(.erp-avatar,.erp-student-header-actions){min-width:0;flex:1}
 .ederp .erp-student-header h1{overflow-wrap:anywhere}
+.ederp .erp-student-header-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
+.ederp .erp-student-header-actions>:is(button,.erp-link-button){margin:0;min-height:46px;align-self:stretch}
+.ederp .erp-student-header.erp-student-aee,
+.ederp .journey-cards tbody tr.erp-student-aee,
+.ederp .erp-student-aee-preview{
+  background-color:#f1ebfc;
+  background-color:color-mix(in srgb,var(--erp-aee-color,#805ad5) 15%,var(--j-surface,#fff));
+}
+.erp-student-list-name{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
+.erp-student-type-badge{padding:2px 7px;border:1px solid var(--j-line,#d9e2e8);border-radius:6px;color:var(--j-ink,#193d38);font-size:.75rem;font-weight:700}
+.erp-student-aee-preview{display:inline-block;padding:8px 12px;border-radius:8px}
+@media(max-width:600px){
+  .ederp .erp-student-header-actions{width:100%}
+  .ederp .erp-student-header-actions>:is(button,.erp-link-button){flex:1 1 160px;justify-content:center;text-align:center}
+}
 
 .ederp .erp-financial-badge{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:4px 12px;border-radius:8px;font-size:13px;font-weight:600;line-height:1.3;white-space:nowrap}
 .ederp .erp-financial-badge.erp-status-baixado{background:#dff3e5;color:#225e39}

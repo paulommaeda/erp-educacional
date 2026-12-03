@@ -61,3 +61,22 @@ wp_set_current_user($uid);$record=$controller->studentSheet($student);
 check($record['dados_pessoais_permitidos']===true&&$record['pessoa']['email']==='aluno@example.test'&&!isset($record['pessoa']['campos_adicionais']['ficha_clinica_existente']),'permissão de dados pessoais restaura contato sem liberar a ficha médica');
 
 check($record['pessoa']['local_nascimento']==='LONDRINA'&&$record['pessoa']['uf_nascimento']==='PR'&&$record['pessoa']['raca_etnia']==='PARDA'&&$record['pessoa']['nacionalidade']==='BRASILEIRA'&&$record['pessoa']['grau_instrucao']==='ENSINO BÁSICO','Permissão de dados pessoais libera os novos campos na ficha');
+
+class WP_REST_Request
+{
+    public function get_param($key){return null;}
+}
+function sanitize_text_field($value){return trim(strip_tags($value));}
+
+reject(fn()=>$cat->edit('alunos',$student,['tipo_aluno'=>'AEE'],kk()),'secretaria sem permissão de administrador não altera o tipo pelo cadastro');
+wp_set_current_user(1);
+$version=$db->get('alunos',$student)['versao'];
+$cat->edit('alunos',$student,['tipo_aluno'=>'AEE','versao'=>$version],kk());
+check($controller->studentSheet($student)['aluno']['tipo_aluno']==='AEE','ficha usa o tipo gravado pelo formulário de edição');
+$request=new WP_REST_Request();
+$directory=$controller->studentDirectory($request,includeType:true)['items'];
+check($directory[0]['tipo_aluno']==='AEE','listagem do cadastro recebe o tipo atualizado');
+check(!isset($controller->studentDirectory($request)['items'][0]['tipo_aluno']),'consultas gerais do financeiro não recebem o tipo');
+reject(fn()=>$cat->edit('alunos',$student,['tipo_aluno'=>'REGULAR','versao'=>$version],kk()),'versão antiga não sobrescreve o tipo AEE');
+$cat->edit('alunos',$student,['tipo_aluno'=>'Regular','versao'=>$db->get('alunos',$student)['versao']],kk());
+check($controller->studentDirectory($request,includeType:true)['items'][0]['tipo_aluno']==='REGULAR','edição de volta a Regular atualiza a listagem');
