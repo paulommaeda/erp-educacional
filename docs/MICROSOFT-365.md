@@ -33,6 +33,8 @@ Com a credencial configurada, clique em **Enfileirar alunos** após a consulta. 
 
 ## Primeiro acesso e conferência
 
+Na **Fila do Microsoft 365**, o nome do aluno abre a ficha. Se o endereço institucional estiver ocupado no diretório, salve um endereço livre no domínio configurado e use **Reprocessar**. Se a tentativa ainda estiver sem **Conta Microsoft**, o ERP confere o novo endereço antes de criar a conta. Em seguida, clique em **Processar fila** ou aguarde o processamento automático. A conta preexistente continua sob gestão direta do Microsoft 365.
+
 Na **Fila do Microsoft 365**, abra **Acesso inicial** ao lado da conta. Para contas criadas a partir da versão 0.19.74, a senha temporária fica cifrada até ser exibida uma única vez, por até sete dias depois de confirmada a caixa. A Microsoft solicita que o aluno troque a senha no primeiro login.
 
 Para notificar a família automaticamente, marque **Avisar responsáveis quando a caixa estiver pronta** em **Configurações → Microsoft 365** e salve. O WordPress envia a mensagem aos responsáveis acadêmicos e financeiros vigentes com e-mail cadastrado. A mensagem contém o usuário institucional, o endereço do Outlook e um link para o Portal Escolar, onde o responsável entra com a própria conta para consultar a senha. A coluna **Aviso aos responsáveis** mostra o resultado do envio.

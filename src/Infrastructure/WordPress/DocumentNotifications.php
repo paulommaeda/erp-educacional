@@ -133,7 +133,7 @@ final class DocumentNotifications
     public function listing(int $page=1):array
     {
         Access::requireAdmin();$page=max(1,min(100000,$page));$table=$this->db->table('documento_notificacoes');$total=(int)$this->db->row("SELECT COUNT(*) AS n FROM $table WHERE codcoligada=%d",[Coligadas::current()])['n'];
-        return ['items'=>$this->db->rows("SELECT n.idnotificacao,n.tipo,n.destinatario,n.status,n.tentativas,n.enviado_em,n.ultimo_erro,n.criado_em,n.assunto_enviado,p.nome AS aluno,a.ra FROM $table n JOIN ".$this->db->table('alunos').' a ON a.idaluno=n.idaluno JOIN '.$this->db->table('pessoas')." p ON p.codpessoa=a.codpessoa WHERE n.codcoligada=%d ORDER BY n.idnotificacao DESC LIMIT 20 OFFSET %d",[Coligadas::current(),($page-1)*20]),'total'=>$total,'page'=>$page];
+        return ['items'=>$this->db->rows("SELECT n.idnotificacao,n.tipo,n.destinatario,n.status,n.tentativas,n.enviado_em,n.ultimo_erro,n.criado_em,n.assunto_enviado,p.nome AS aluno,a.idaluno,a.ra FROM $table n JOIN ".$this->db->table('alunos').' a ON a.idaluno=n.idaluno JOIN '.$this->db->table('pessoas')." p ON p.codpessoa=a.codpessoa WHERE n.codcoligada=%d ORDER BY n.idnotificacao DESC LIMIT 20 OFFSET %d",[Coligadas::current(),($page-1)*20]),'total'=>$total,'page'=>$page];
     }
     public function retry(int $id):array
     {

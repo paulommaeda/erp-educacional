@@ -42,13 +42,14 @@ final class EnrollmentReports
         return $sheets?:[['periodo'=>$label,'turma'=>'Todas','alunos'=>[]]];
     }
 
-    public function students(int $period,?int $class,array $statuses,?array $fields=null):array
+    public function students(int $period,?int $class,array $statuses,?array $fields=null,bool $forPreview=false):array
     {
         $rows=$this->enrollments($period,$class,$statuses,false);
         $fields??=StudentRoster::fields(null);
         $contacts=StudentRoster::contactGroups($fields)?$this->contacts(array_unique(array_map('intval',array_column($rows,'idaluno')))):[];
         foreach($rows as &$row){
-            $row=StudentRoster::lines($row,$contacts[$row['idaluno']]??[],$fields);
+            $lines=StudentRoster::lines($row,$contacts[$row['idaluno']]??[],$fields);
+            $row=$forPreview?['idaluno'=>$row['idaluno'],'lines'=>$lines]:$lines;
         }
         unset($row);
         return $rows;

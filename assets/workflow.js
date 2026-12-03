@@ -7,6 +7,7 @@
   const button=(text,fn,secondary=false)=>{const b=h('button',text,secondary?'erp-secondary':'');b.type='button';b.addEventListener('click',fn);return b;};
   const url=(page,params={})=>{const u=new URL(EDERP.front?EDERP.portal:EDERP.admin,location.href);u.searchParams.delete('aluno');u.searchParams.delete('aba');u.searchParams.set(EDERP.front?'erp_tela':'page',EDERP.front?page:'ederp-'+page);Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));return u.href;};
   const link=(text,page,params={})=>{const a=h('a',text,'erp-link-button');a.href=url(page,params);return a;};
+  const studentName=(name,row)=>window.EDERPRecordLinks?.student(row.idaluno,name)??name;
   function backLink(label,page,params={}){const a=link('←',page,params);a.className='erp-back-arrow';a.setAttribute('aria-label',label);a.title=label;return a;}
   const params=new URLSearchParams(location.search),studentId=root.hasAttribute('data-erp-contracts')?null:params.get('aluno');
   const date=s=>s?s.slice(0,10).split('-').reverse().join('/'):'—';
@@ -73,18 +74,35 @@
     dialog.addEventListener('cancel',e=>{if(submit.disabled)e.preventDefault();});dialog.addEventListener('close',()=>{if(dialog.dataset.media==='open')return;dialog.remove();opener?.focus();});dialog.showModal();show(0);
   }
   async function people(){
+    if(params.has('pessoa'))return personRecord(params.get('pessoa'));
     root.replaceChildren(h('h1','Pessoas'));const notice=h('div'),toolbar=h('div',undefined,'ederp-tools'),listing=card('Pessoas cadastradas');
     if(caps.admin||caps.people)toolbar.append(button('Cadastrar novo',()=>personModal(null,async r=>{notice.replaceChildren(message('Pessoa e conta cadastradas. Envie o convite quando desejar na tela Usuários e acessos. Usuário: '+r.user_login));await load();})));
     root.append(toolbar,notice,listing);const filters=h('form',undefined,'ederp-tools'),name=input('search','Nome','search','',false),code=input('codigo','Código','search','',false),search=h('button','Filtrar');search.type='submit';filters.append(name.node,code.node,search,button('Limpar',()=>{filters.reset();page=1;load();},true));
     const results=h('div'),nav=h('div',undefined,'ederp-tools'),info=h('span'),previous=button('Anterior',()=>{page--;load();},true),next=button('Próxima',()=>{page++;load();},true);nav.append(previous,info,next);listing.append(filters,results,nav);let page=1,serial=0;
-    async function load(){const turn=++serial;previous.disabled=next.disabled=true;results.replaceChildren(message('Carregando...'));try{const d=await api('cadastros/pessoas?'+new URLSearchParams({page,search:name.input.value,codigo:code.input.value}));if(turn!==serial)return;results.replaceChildren(table(d.items,[['codigo_pessoa','Código'],['nome','Nome'],['data_nascimento','Nascimento',date],['conta','Usuário',v=>v?.user_login||'Conta pendente']],row=>{const actions=[row.idaluno?link('Abrir ficha','alunos',{aluno:row.idaluno}):link('Tornar aluno','alunos',{novo:1,pessoa:row.codpessoa,nome:row.nome})];if(caps.admin)actions.push(button('Editar',()=>personModal(row,async()=>{notice.replaceChildren(message('Cadastro atualizado.'));await load();}),true),removeButton('pessoas',row,load));return actions;}));info.textContent=`Página ${page} · ${d.total} registros`;previous.disabled=page===1;next.disabled=page*20>=d.total;}catch(e){if(turn===serial)results.replaceChildren(message(e.message,true));}}
+    async function load(){const turn=++serial;previous.disabled=next.disabled=true;results.replaceChildren(message('Carregando...'));try{const d=await api('cadastros/pessoas?'+new URLSearchParams({page,search:name.input.value,codigo:code.input.value}));if(turn!==serial)return;results.replaceChildren(table(d.items,[['codigo_pessoa','Código'],['nome','Nome',(v,r)=>r.idaluno?studentName(v,r):window.EDERPRecordLinks?.person(r.codpessoa,v)??v],['data_nascimento','Nascimento',date],['conta','Usuário',v=>v?.user_login||'Conta pendente']],row=>{const actions=[row.idaluno?link('Abrir ficha','alunos',{aluno:row.idaluno}):link('Tornar aluno','alunos',{novo:1,pessoa:row.codpessoa,nome:row.nome})];if(caps.admin)actions.push(button('Editar',()=>personModal(row,async()=>{notice.replaceChildren(message('Cadastro atualizado.'));await load();}),true),removeButton('pessoas',row,load));return actions;}));info.textContent=`Página ${page} · ${d.total} registros`;previous.disabled=page===1;next.disabled=page*20>=d.total;}catch(e){if(turn===serial)results.replaceChildren(message(e.message,true));}}
     filters.addEventListener('submit',e=>{e.preventDefault();page=1;load();});await load();
+  }
+  async function personRecord(id){
+    const {items}=await api('cadastros/pessoas?'+new URLSearchParams({codpessoa:id})),person=items[0];
+    root.replaceChildren(backLink('Voltar às pessoas','pessoas'));
+    if(!person){root.append(message('Pessoa não encontrada.',true));return;}
+    const head=h('header',undefined,'erp-student-header');
+    const title=h('div');title.append(h('h1',person.nome),h('p','Código '+person.codigo_pessoa));head.append(title);
+    if(caps.admin)head.append(button('Editar cadastro',()=>personModal(person,()=>personRecord(id))));
+    if(person.idaluno)head.append(link('Abrir ficha do aluno','alunos',{aluno:person.idaluno}));
+    const personal=card('Dados pessoais'),address=card('Endereço');
+    personal.append(recordGrid([['CPF',person.cpf],['RG',person.rg],['Nascimento',date(person.data_nascimento)],
+      ['E-mail',person.email,'email'],['Telefone / WhatsApp',person.telefone,'tel'],['Situação',Number(person.ativo)?'Ativa':'Inativa']]));
+    address.append(recordGrid([['Rua',person.rua],['Número',person.numero],['Complemento',person.complemento],
+      ['Bairro',person.bairro],['CEP',person.cep],['Cidade',person.cidade],['Estado',person.estado],['País',person.pais]]));
+    root.append(head,personal,address);
+    window.EDERPBack?.place(root.firstChild);
   }
   async function newStudent(){root.querySelector('[data-new-student]')?.remove();const c=card('Selecionar pessoa','Selecione uma pessoa já cadastrada. O RA será o código dessa pessoa. O usuário receberá também o perfil Aluno.');c.dataset.newStudent='1';root.append(c);
     const f=h('form',undefined,'ederp-form'),reuse=picker('codpessoa','Pessoa','pessoas',{},params.get('pessoa')?{id:params.get('pessoa'),label:params.get('nome')||'Pessoa selecionada'}:null);f.append(reuse.node,select('tipo_aluno','Tipo de aluno',[['REGULAR','REGULAR'],['AEE','AEE']],'REGULAR').node);c.append(f);
     f.dataset.modalAuto='1';f.dataset.modalTitle='Cadastrar aluno';bind(f,'secretaria/alunos',()=>({codpessoa:reuse.value(),tipo_aluno:f.querySelector('[name=tipo_aluno]').value}),r=>{location.href=url('alunos',{aluno:r.idaluno,aba:'responsaveis'});},'Salvar e abrir ficha');
   }
-  async function students(){if(studentId)return sheet();root.replaceChildren(h('div',undefined,'erp-page-heading'));const head=root.firstChild;head.append(h('h1','Alunos'),button('Cadastrar aluno',()=>newStudent()));root.append(h('p','Abra a ficha para organizar responsáveis, período letivo e turma.'));directory(root,'secretaria/alunos',[['nome','Aluno'],['ra','RA'],['data_nascimento','Nascimento',date]],row=>[link('Abrir ficha','alunos',{aluno:row.idaluno})]);if(params.get('novo'))await newStudent();}
+  async function students(){if(studentId)return sheet();root.replaceChildren(h('div',undefined,'erp-page-heading'));const head=root.firstChild;head.append(h('h1','Alunos'),button('Cadastrar aluno',()=>newStudent()));root.append(h('p','Abra a ficha para organizar responsáveis, período letivo e turma.'));directory(root,'secretaria/alunos',[['nome','Aluno',studentName],['ra','RA'],['data_nascimento','Nascimento',date]],row=>[link('Abrir ficha','alunos',{aluno:row.idaluno})]);if(params.get('novo'))await newStudent();}
   function recordGrid(rows,standalone=true){
     const list=h('dl',undefined,standalone?'erp-record-grid erp-record-panel':'erp-record-grid');
     for(const [label,value,type,wide] of rows){
@@ -211,7 +229,8 @@
   }
   function family(out,d){out.append(steps(1));const current=d.responsaveis.filter(v=>!v.fim_vigencia),grid=h('div',undefined,'erp-family-grid'),editor=h('div');out.append(grid);
     current.forEach(v=>{
-      const c=card(v.nome),roles=h('div',undefined,'erp-guardian-roles'),actions=h('div',undefined,'erp-guardian-actions');c.classList.add('erp-guardian-card');
+      const c=card(),name=h('h2'),roles=h('div',undefined,'erp-guardian-roles'),actions=h('div',undefined,'erp-guardian-actions');c.classList.add('erp-guardian-card');
+      name.append(window.EDERPRecordLinks?.person(v.codpessoa_responsavel,v.nome)??v.nome);c.append(name);
       roles.append(h('span',EDERP.parentescos?.[v.parentesco]||v.parentesco,'erp-badge'));
       if(Number(v.responsavel_academico))roles.append(h('span','Responsável acadêmico','erp-badge'));
       if(Number(v.responsavel_financeiro))roles.append(h('span','Responsável financeiro','erp-badge'));
@@ -568,10 +587,11 @@
         if(row.url_acesso){const a=h('a','Acesso inicial','erp-link-button');a.href=row.url_acesso;return [a];}
         if(row.situacao!=='conferir')return [];
         const b=button('Reprocessar',()=>action(b,async()=>{
-          await api('microsoft365/'+row.idconta+'/reprocessar',{confirmado:true},key());await load();
+          await api('microsoft365/'+row.idconta+'/reprocessar',{confirmado:true},key());
+          notice.textContent='Aluno recolocado na fila do Microsoft 365.';await load();
         }),true);return [b];
       };
-      const cols=[['nome','Aluno'],['upn','Conta Microsoft'],['acao','Ação',v=>v==='excluir'?'Excluir':'Criar'],
+      const cols=[['nome','Aluno',studentName],['upn','Conta Microsoft'],['acao','Ação',v=>v==='excluir'?'Excluir':'Criar'],
         ['situacao','Situação',v=>data.situacoes?.[v]||v],['aviso_status','Aviso aos responsáveis',v=>({pendente:s.avisar_responsaveis?'Pendente':'Desativado',enviado:'Enviado',falha:'Falha',sem_contato:'Sem e-mail de responsável',expirado:'Prazo encerrado'}[v]||'—')],['erro','Detalhe']];
       previous.disabled=page<=1;next.disabled=page*20>=total;
       const pager=h('div',undefined,'ederp-tools erp-pagination');pager.append(previous,h('span','Página '+page),next);
@@ -619,7 +639,7 @@
     }
     const byRole=records=>Object.entries(roleLabels).map(([key,label])=>label+': '+(records[key]?'concluído':'pendente')).join(' · ');
     const columns=[
-      ['ra','RA'],['aluno','Aluno'],['turma','Turma'],
+      ['ra','RA'],['aluno','Aluno',studentName],['turma','Turma'],
       ['matriculado','Matriculado',(done,row)=>check(done,statusLabel(row.situacao))],
       ['documentos','Envio de documentos',done=>check(done)],
       ['envio_usuario','Envio de usuário',(done,row)=>check(done,byRole(row.envio_por_papel))],
@@ -666,7 +686,7 @@
     for(const s of [period,course,shift])s.input.addEventListener('change',classes);classes();
     f.append(period.node,course.node,shift.node,classroom.node,input('search','Nome ou RA','search','',false).node,select('status','Situação',[['','Todas'],['reservado','Reservado'],['cursando','Cursando'],['transferencia_externa','Transferência externa'],['aprovado','Aprovado'],['reprovado','Reprovado'],['cancelada','Cancelada']],'').node,select('tipo_aluno','Tipo de aluno',[['','Todos'],['REGULAR','REGULAR'],['AEE','AEE']]).node,select('origem','Origem',[['','Todas'],['secretaria','Secretaria'],['portal','Portal'],['reprovacao','Reprovação']]).node,input('data_inicio','Matriculado a partir de','date','',false).node,input('data_fim','Matriculado até','date','',false).node);
     f.querySelectorAll('select').forEach(s=>s.required=false);const submit=h('button','Aplicar filtros');submit.type='submit';f.append(submit);const info=h('span'),prev=button('Anterior',()=>{page--;load();},true),next=button('Próxima',()=>{page++;load();},true);nav.append(prev,info,next);
-    async function load(){const turn=++serial;result.replaceChildren(message('Carregando matrículas...'));try{const d=await api('matriculas?'+new URLSearchParams({...dataOf(f),page}));if(turn!==serial)return;result.replaceChildren(table(d.items,[['ra','RA'],['aluno','Aluno'],['turma','Turma'],['turno_codigo','Turno',(v,r)=>enrollmentCode(v,r,'turno')],['curso_codigo','Curso',(v,r)=>enrollmentCode(v,r,'curso')],['periodo','Período'],['status','Situação',enrollmentBadge],['tipo_aluno','Tipo'],['data_matricula','Matrícula',date]],r=>[link('Abrir ficha','alunos',{aluno:r.idaluno,aba:'matriculas'}),...(caps.admin?[removeButton('matriculas',r,load)]:[])]));nav.classList.add('erp-pagination');info.textContent=`${d.total} matrículas · Página ${page}`;prev.disabled=page===1;next.disabled=page*20>=d.total;}catch(e){if(turn===serial)result.replaceChildren(message(e.message,true));}}
+    async function load(){const turn=++serial;result.replaceChildren(message('Carregando matrículas...'));try{const d=await api('matriculas?'+new URLSearchParams({...dataOf(f),page}));if(turn!==serial)return;result.replaceChildren(table(d.items,[['ra','RA'],['aluno','Aluno',studentName],['turma','Turma'],['turno_codigo','Turno',(v,r)=>enrollmentCode(v,r,'turno')],['curso_codigo','Curso',(v,r)=>enrollmentCode(v,r,'curso')],['periodo','Período'],['status','Situação',enrollmentBadge],['tipo_aluno','Tipo'],['data_matricula','Matrícula',date]],r=>[link('Abrir ficha','alunos',{aluno:r.idaluno,aba:'matriculas'}),...(caps.admin?[removeButton('matriculas',r,load)]:[])]));nav.classList.add('erp-pagination');info.textContent=`${d.total} matrículas · Página ${page}`;prev.disabled=page===1;next.disabled=page*20>=d.total;}catch(e){if(turn===serial)result.replaceChildren(message(e.message,true));}}
     f.addEventListener('submit',e=>{e.preventDefault();page=1;load();});await load();
   }
   async function batchEnrollment(){root.querySelector('[data-batch-enrollment]')?.remove();const container=card('Matricular aluno');container.dataset.batchEnrollment='1';root.append(container);

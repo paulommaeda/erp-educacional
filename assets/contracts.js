@@ -3,7 +3,8 @@
   const root=document.querySelector('[data-erp-contracts]');if(!root)return;
   const canContracts=!!(EDERP.caps?.admin||EDERP.caps?.contracts)&&root.dataset.erpContracts!=='discounts',canDiscounts=!!(EDERP.caps?.admin||EDERP.caps?.discounts);if(!canContracts&&!canDiscounts){root.textContent='Sem permissão para gerenciar contratos ou descontos.';return;}
   const canReprice=!!(EDERP.caps?.admin||EDERP.caps?.contracts);
-  const h=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+  const h=(tag,text,cls)=>{const n=document.createElement(tag);if(text instanceof Node)n.append(text);else if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+  const studentName=c=>window.EDERPRecordLinks?.student(c.idaluno,c.aluno)??c.aluno;
   const button=(text,fn,cls='')=>{const n=h('button',text,cls);n.type='button';n.onclick=fn;return n;};
   const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v||0));
   const date=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):'—';
@@ -153,7 +154,7 @@
         label.append(input,h('strong',c.numero));who.append(label);
       }else if(canContracts)who.append(h('strong',c.numero));
       else who.append(button(c.numero,()=>openSummary(c),'erp-contract-summary-link'));
-      who.append(h('span',c.aluno),h('small','RA '+c.ra));
+      who.append(h('span',studentName(c)),h('small','RA '+c.ra));
       school.dataset.label='Período e turma';school.append(h('span',c.periodo),h('small',c.turma));
       terms.dataset.label='Condições';terms.append(h('strong',money(c.valor_liquido_total)),h('small',c.quantidade_parcelas+' parcelas · '+date(c.primeiro_vencimento)));
       state.dataset.label='Situação';state.append(h('span',c.status==='cancelado'?'Cancelado':Number(c.parcelas_geradas)?'Parcelas geradas':'Aguardando parcelas','erp-contract-badge'));
@@ -236,7 +237,7 @@
     }
   }
   function modal(title){const dialog=h('dialog',undefined,'journey-confirm ederp erp-contract-dialog'),heading=h('h2',title),close=button('Fechar',()=>dialog.close(),'erp-secondary'),content=h('div'),status=feedback();heading.id='erp-contract-dialog-'+uuid();dialog.setAttribute('aria-labelledby',heading.id);const focused=document.activeElement,opener=focused?.closest('.erp-enrollment-actions')?.querySelector('summary')||focused,header=h('header',undefined,'erp-contract-dialog-header');header.append(heading,close);dialog.append(header,content,status);dialog.onclose=()=>{dialog.remove();if(opener?.isConnected)opener.focus();};dialog.addEventListener('cancel',e=>{if(dialog.dataset.busy==='1')e.preventDefault();});document.body.append(dialog);dialog.showModal();return {dialog,content,status,close};}
-  function summary(c){const box=h('dl',undefined,'erp-contract-summary erp-record-grid erp-record-panel');for(const [label,value,wide]of [['Aluno',c.aluno+' · RA '+c.ra,true],['Período e turma',c.periodo+' · '+c.turma],['Responsável financeiro',c.responsavel],['Valor líquido',money(c.valor_liquido_total)],['Parcelamento',c.quantidade_parcelas+' parcelas · '+date(c.primeiro_vencimento)]]){const item=h('div',undefined,wide?'erp-record-wide':'');item.append(h('dt',label),h('dd',value||'Não informado'));box.append(item);}return box;}
+  function summary(c){const box=h('dl',undefined,'erp-contract-summary erp-record-grid erp-record-panel'),student=document.createDocumentFragment();student.append(studentName(c)??'—',' · RA '+c.ra);for(const [label,value,wide]of [['Aluno',student,true],['Período e turma',c.periodo+' · '+c.turma],['Responsável financeiro',c.responsavel],['Valor líquido',money(c.valor_liquido_total)],['Parcelamento',c.quantidade_parcelas+' parcelas · '+date(c.primeiro_vencimento)]]){const item=h('div',undefined,wide?'erp-record-wide':'');item.append(h('dt',label),h('dd',value||'Não informado'));box.append(item);}return box;}
   function amountRange(c,field){
     const min=c[field+'_min'],max=c[field+'_max'];
     return min==null?'—':money(min)+(min===max?'':' a '+money(max));
@@ -465,8 +466,8 @@
             const row=h('li'),label=h('label',undefined,'erp-contract-selection'),input=h('input'),detail=h('span');
             input.type='checkbox';input.value=c.idcontrato;input.checked=true;
             input.onchange=()=>{retry=null;send.disabled=!options.some(option=>option.checked);};
-            detail.append(h('strong',c.aluno+' · RA '+c.ra),h('small',c.numero+' · '+c.periodo+' · '+c.turma));
-            label.append(input,detail);row.append(label);rows.append(row);options.push(input);
+            detail.append(h('strong',studentName(c)),h('small','RA '+c.ra+' · '+c.numero+' · '+c.periodo+' · '+c.turma));
+            input.setAttribute('aria-label','Selecionar contrato '+c.numero);label.append(input);row.append(label,detail);rows.append(row);options.push(input);
           }
           results.append(rows);
         }

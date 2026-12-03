@@ -88,7 +88,7 @@ final class InstallmentReport
         foreach(['vencimento_inicio'=>'>=','vencimento_fim'=>'<='] as $key=>$operator){
             if($filters[$key]!==''){$where.=" AND l.vencimento$operator%s";$args[]=$filters[$key];}
         }
-        $rows=$this->db->rows('SELECT a.ra,pe.nome,t.nome AS turma,l.codcoligada,l.valor_original,l.valor_liquido,
+        $rows=$this->db->rows('SELECT a.idaluno,a.ra,pe.nome,t.nome AS turma,l.codcoligada,l.valor_original,l.valor_liquido,
             l.desconto_incondicional,l.pontualidade_snapshot,l.vencimento,l.status,l.saldo_aberto,l.valor_baixa'.$where.
             ' ORDER BY t.nome,pe.nome,a.ra,l.vencimento,l.idlancamento',$args);
         $result=[];
@@ -99,7 +99,7 @@ final class InstallmentReport
             $discount=Money::cents($row['desconto_incondicional']);
             $punctuality=self::plannedPunctuality($row);
             $paid=Money::cents($row['valor_baixa']);
-            $result[]=['status'=>$status,'columns'=>[
+            $result[]=['status'=>$status,'idaluno'=>$row['idaluno'],'columns'=>[
                 $row['ra'],$row['nome'],$row['turma'],self::currency($base),self::currency($punctuality),
                 self::currency($discount),self::currency($base-$punctuality-$discount),
                 substr($row['vencimento'],8,2).'/'.substr($row['vencimento'],5,2),self::DETAIL_STATUSES[$status],
@@ -141,12 +141,13 @@ final class InstallmentReport
             $original=Money::cents((string)$row['valor_original']);
             $net=Money::cents((string)$row['valor_liquido']);
             $punctuality=self::plannedPunctuality($row);
-            $groups[$key]??=['rows'=>[],'students'=>[],'original'=>0,'net'=>0];
+            $groups[$key]??=['rows'=>[],'student_ids'=>[],'students'=>[],'original'=>0,'net'=>0];
             $groups[$key]['rows'][]=[
                 $row['ra'],$row['nome'],self::currency($original),
                 self::currency(Money::cents((string)$row['desconto_incondicional'])),self::currency($punctuality),self::currency($net),
             ];
             $groups[$key]['students'][$row['idaluno']]=true;
+            $groups[$key]['student_ids'][]=$row['idaluno'];
             $groups[$key]['original']+=$original;
             $groups[$key]['net']+=$net;
             $students[$row['idaluno']]=true;
@@ -159,7 +160,7 @@ final class InstallmentReport
         $sheets=[];
         foreach($groups as $key=>$group){
             $sheets[]=[
-                'month'=>self::monthLabel($key),'rows'=>$group['rows'],
+                'month'=>self::monthLabel($key),'rows'=>$group['rows'],'student_ids'=>$group['student_ids'],
                 'totals'=>[self::totals('Total do mês',count($group['students']),$group['original'],$group['net'])],
             ];
         }

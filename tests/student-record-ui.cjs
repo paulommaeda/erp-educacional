@@ -5,7 +5,7 @@ async function boot(admin=true){
  w.EDERP=structuredClone(fixture.settings);if(!admin){w.EDERP.caps.admin=false;w.EDERP.studentSections={};w.EDERP.additionalFields=[];}
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
  w.fetch=async()=>({ok:true,json:async()=>structuredClone(fixture.sheet)});
- for(const f of ['modals.js','person-fields.js','workflow.js'])w.eval(fs.readFileSync(path.join(__dirname,'../assets',f),'utf8'));await wait();return {dom,w,d};
+ for(const f of ['modals.js','person-fields.js','app.js','workflow.js'])w.eval(fs.readFileSync(path.join(__dirname,'../assets',f),'utf8'));await wait();return {dom,w,d};
 }
 (async()=>{
  let x=await boot();assert.equal(x.d.querySelector('table'),null);for(const label of ['Local de Nascimento','UF Nascimento','Raça/Etnia','Nacionalidade','Grau de Instrução','Profissão'])assert.ok([...x.d.querySelectorAll('dt')].some(n=>n.textContent===label));for(const value of ['LONDRINA','PARDA','BRASILEIRA','ENSINO BÁSICO','ESTUDANTE'])assert.ok(x.d.body.textContent.includes(value));
@@ -16,6 +16,18 @@ async function boot(admin=true){
  [...x.d.querySelectorAll('[data-tab]')].find(b=>b.dataset.tab==='responsaveis').click();
  assert.equal(x.d.querySelectorAll('.erp-guardian-card').length,2);const card=x.d.querySelector('.erp-guardian-card');
  assert.equal(card.querySelectorAll('.erp-guardian-roles .erp-badge').length,3);assert.ok(card.querySelector('a[href="mailto:camila%40example.test"]'));assert.ok(card.querySelector('a[href="tel:41999990002"]'));assert.deepEqual([...card.querySelectorAll('.erp-guardian-actions button')].map(b=>b.textContent),['Editar atribuições','Excluir']);
+ const personLink=card.querySelector('h2 a.erp-record-link');
+ assert.equal(new URL(personLink.href).searchParams.get('erp_tela'),'pessoas');
+ assert.equal(new URL(personLink.href).searchParams.get('pessoa'),'2');
+ assert.equal(new URL(personLink.href).searchParams.has('aluno'),false);
+ const personPage=new JSDOM('<main data-erp-screen="pessoas"></main>',{runScripts:'dangerously',url:personLink.href});
+ personPage.window.EDERP=structuredClone(fixture.settings);
+ const requests=[];
+ personPage.window.fetch=async raw=>{requests.push(new URL(raw));return {ok:true,json:async()=>({items:[{codpessoa:2,codigo_pessoa:'002',nome:'CAMILA HELENA DA SILVA',email:'camila@example.test',ativo:1}]})};};
+ personPage.window.eval(fs.readFileSync(path.join(__dirname,'../assets/workflow.js'),'utf8'));await wait();
+ assert.equal(requests[0].searchParams.get('codpessoa'),'2');
+ assert.equal(personPage.window.document.querySelector('h1').textContent,'CAMILA HELENA DA SILVA');
+ assert.ok(personPage.window.document.querySelector('a[href^="mailto:"]'));personPage.window.close();
  console.log('PASS: ficha com contato/endereço, áreas condicionais, edição em modal e contatos/ações dos responsáveis.');x.dom.window.close();
- x=await boot(false);for(const value of ['LONDRINA','PARDA','BRASILEIRA','ENSINO BÁSICO','ESTUDANTE'])assert.ok(!x.d.body.textContent.includes(value));assert.ok(!x.d.body.textContent.includes('CURITIBA'));assert.ok(!x.d.body.textContent.includes('carlos@example.test'));assert.ok(!x.d.body.textContent.includes('20/11/2012'));assert.ok(!x.d.body.textContent.includes('ALERGIA A AMENDOIM'));assert.ok(!x.d.body.textContent.includes('Ficha médica'));assert.ok(!x.d.querySelector('.erp-modal-trigger'));console.log('PASS: usuário sem áreas liberadas só recebe a ficha comum na interface.');x.dom.window.close();
+ x=await boot(false);for(const value of ['LONDRINA','PARDA','BRASILEIRA','ENSINO BÁSICO','ESTUDANTE'])assert.ok(!x.d.body.textContent.includes(value));assert.ok(!x.d.body.textContent.includes('CURITIBA'));assert.ok(!x.d.body.textContent.includes('carlos@example.test'));assert.ok(!x.d.body.textContent.includes('20/11/2012'));assert.ok(!x.d.body.textContent.includes('ALERGIA A AMENDOIM'));assert.ok(!x.d.body.textContent.includes('Ficha médica'));assert.ok(!x.d.querySelector('.erp-modal-trigger'));x.w.EDERP.allowed=['alunos'];x.d.querySelector('[data-tab=responsaveis]').click();assert.equal(x.d.querySelector('.erp-guardian-card h2 a'),null);console.log('PASS: usuário sem áreas liberadas só recebe a ficha comum na interface.');x.dom.window.close();
 })().catch(e=>{console.error(e);process.exit(1)});

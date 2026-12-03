@@ -12,6 +12,12 @@ final class Reports
 {
     private const ALL_CLASSES='todas';
 
+    private static function studentLink(string $name,mixed $id):string
+    {
+        if(!(int)$id||!MenuPolicy::can('alunos')||(!Access::isAdmin()&&!current_user_can('erp_gerenciar_pessoas')))return esc_html($name);
+        return '<a class="erp-record-link" href="'.esc_url(add_query_arg('aluno',(string)$id,Portal::url('alunos'))).'">'.esc_html($name).'</a>';
+    }
+
     public static function assets():void
     {
         wp_enqueue_style('ederp-reports',plugins_url('assets/reports.css',EDERP_FILE),['journey-ui'],EDERP_VERSION);
@@ -87,7 +93,7 @@ final class Reports
             if($requestedClass!==''){
                 $class=self::classId($classes,$requestedClass);
                 $classValue=$class===null?self::ALL_CLASSES:(string)$class;
-                $preview=self::rows($service,$report,$periods[$period],$classes,$class,$statuses,$fields);
+                $preview=self::rows($service,$report,$periods[$period],$classes,$class,$statuses,$fields,true);
             }
         }catch(RuleViolation $e){
             $error=$e->getMessage();
@@ -201,9 +207,9 @@ final class Reports
             echo '<div class="erp-roster-scroll" role="region" aria-label="Tabela de parcelas" tabindex="0"><table class="erp-roster-table erp-installment-report-table" data-erp-excel-sheet="'.esc_attr($sheet['month']).'"><thead><tr>';
             foreach(InstallmentReport::COLUMNS as $column)echo '<th scope="col">'.esc_html($column).'</th>';
             echo '</tr></thead><tbody>';
-            foreach($sheet['rows'] as $row){
+            foreach($sheet['rows'] as $index=>$row){
                 echo '<tr>';
-                foreach($row as $value)echo '<td>'.esc_html($value).'</td>';
+                foreach($row as $column=>$value)echo '<td>'.($column===1?self::studentLink($value,$sheet['student_ids'][$index]??null):esc_html($value)).'</td>';
                 echo '</tr>';
             }
             if(!$sheet['rows'])echo '<tr><td colspan="6">Nenhuma parcela encontrada para os filtros selecionados.</td></tr>';
@@ -266,7 +272,7 @@ final class Reports
             foreach($row['columns'] as $column=>$value){
                 echo $column===8
                     ?'<td><span class="erp-report-payment-status '.esc_attr($row['status']).'">'.esc_html($value).'</span></td>'
-                    :'<td>'.esc_html($value).'</td>';
+                    :'<td>'.($column===1?self::studentLink($value,$row['idaluno']??null):esc_html($value)).'</td>';
             }
             echo '</tr>';
         }
@@ -337,7 +343,11 @@ final class Reports
             $fields=ContractFinancialSummary::reportRow($item);
             $signature=array_pop($fields)[0];
             echo '<tr>';
-            foreach($fields as $lines)echo '<td>'.implode('<br>',array_map('esc_html',$lines)).'</td>';
+            foreach($fields as $column=>$lines){
+                $cells=array_map('esc_html',$lines);
+                if($column===0)$cells[1]=self::studentLink($lines[1],$item['idaluno']??null);
+                echo '<td>'.implode('<br>',$cells).'</td>';
+            }
             echo '<td><input type="checkbox" disabled aria-label="'.esc_attr($signature==='Sim'?'Assinado':'Não assinado').'"'.checked($signature,'Sim',false).'></td></tr>';
         }
         if(!$items)echo '<tr><td colspan="'.count(ContractFinancialSummary::COLUMNS).'">Nenhum contrato encontrado para os filtros selecionados.</td></tr>';
@@ -521,7 +531,7 @@ final class Reports
         echo '<table class="erp-signature-table" aria-label="Alunos da turma" data-erp-excel-sheet="'.esc_attr($report['turma']).'"><colgroup><col><col><col></colgroup>';
         echo '<thead><tr><th scope="col">RA</th><th scope="col">Nome</th><th scope="col" aria-label="Assinatura"></th></tr></thead><tbody>';
         foreach($report['alunos'] as $student){
-            echo '<tr><td>'.esc_html($student['ra']).'</td><td>'.esc_html($student['nome']).'</td><td><span class="erp-signature-line" aria-hidden="true"></span></td></tr>';
+            echo '<tr><td>'.esc_html($student['ra']).'</td><td>'.self::studentLink($student['nome'],$student['idaluno']??null).'</td><td><span class="erp-signature-line" aria-hidden="true"></span></td></tr>';
         }
         if(!$report['alunos'])echo '<tr><td colspan="3">Nenhum aluno nesta turma.</td></tr>';
         echo '</tbody></table></article>';
@@ -535,14 +545,14 @@ final class Reports
         echo '</tr></thead>';
         foreach($students as $student){
             echo '<tbody>';
-            $rows=count($student);
-            foreach($student as $index=>$line){
+            $rows=count($student['lines']);
+            foreach($student['lines'] as $index=>$line){
                 echo '<tr>';
                 foreach($line as $column=>$cell){
                     $studentField=$fields[$column]<5;
                     if(!$studentField||$index===0){
                         $span=$studentField&&$rows>1?' rowspan="'.$rows.'"':'';
-                        echo '<td'.$span.'>'.esc_html($cell).'</td>';
+                        echo '<td'.$span.'>'.($fields[$column]===1?self::studentLink($cell,$student['idaluno']):esc_html($cell)).'</td>';
                     }
                 }
                 echo '</tr>';
@@ -568,9 +578,9 @@ final class Reports
         return $class;
     }
 
-    private static function rows(EnrollmentReports $service,string $report,array $period,array $classes,?int $class,array $statuses,array $fields):array
+    private static function rows(EnrollmentReports $service,string $report,array $period,array $classes,?int $class,array $statuses,array $fields,bool $forPreview=false):array
     {
-        return $report==='alunos'?$service->students((int)$period['codperiodo'],$class,$statuses,$fields):$service->signatures($period,$classes,$class);
+        return $report==='alunos'?$service->students((int)$period['codperiodo'],$class,$statuses,$fields,$forPreview):$service->signatures($period,$classes,$class);
     }
 
     private static function nonce(string $report,int $period,string $class,array $statuses,array $fields):string

@@ -53,6 +53,8 @@
   function card(label,key,data,tone,note){const node=el('article',undefined,'erp-dashboard-card '+tone);node.dataset.indicator=key;node.append(el('h2',label),el('strong',money(data[key]),'erp-dashboard-value'),el('p',note));return node;}
   function render(data,labels){
     const totals=data.totais,cards=el('div',undefined,'erp-dashboard-cards'),caption=el('p','Saldos em '+date(data.data_referencia)+' · '+labels.join(' · '),'erp-dashboard-caption');
+    const record=window.EDERPRecordLinks?.student(student.select.value,labels[2]);
+    if(record instanceof Node)caption.replaceChildren('Saldos em '+date(data.data_referencia)+' · '+labels.slice(0,2).join(' · ')+' · ',record);
     cards.append(
       card('Previsto','previsto',totals,'forecast','Com pontualidade · Bruto: '+money(totals.previsto_bruto)),
       card('Realizado','realizado',totals,'received','Principal recebido · Total com encargos: '+money(totals.recebido_total)),

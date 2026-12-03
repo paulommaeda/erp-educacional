@@ -166,11 +166,13 @@ $returnEnrollment=$db->atomic(fn()=>$academic->placeInside($student,$next,$last,
 check365(isset($GLOBALS['m365_users'][$remoteId])&&job365($person)['situacao']==='ativa','nova matrícula restaura a mesma conta recuperável');
 
 $existing=createScholarshipContract($db,$fixture,'000020');$externalPerson=(int)$existing['codpessoa'];
+$duplicate='55555555-5555-4555-8555-555555555555';
+$GLOBALS['m365_users'][$duplicate]=['id'=>$duplicate,'userPrincipalName'=>'existente@aluno.example.test','userType'=>'Member'];
 $db->update('pessoas',$externalPerson,['email'=>'existente@aluno.example.test']);
 tick365();check365(job365($externalPerson)['situacao']==='conferir'&&job365($externalPerson)['idremoto']===null,'conta institucional preexistente não é apropriada');
-transfer365((int)$existing['idmatricula']);tick365();check365(count($GLOBALS['m365_users'])===1&&count($GLOBALS['m365_deleted'])===0,'transferência de aluno sem conta gerenciada não produz exclusão remota');
+transfer365((int)$existing['idmatricula']);tick365();check365(count($GLOBALS['m365_users'])===2&&count($GLOBALS['m365_deleted'])===0,'transferência de aluno sem conta gerenciada não produz exclusão remota');
 $unlicensed=createScholarshipContract($db,$fixture,'000030');$GLOBALS['m365_available']=0;tick365();
-check365(job365((int)$unlicensed['codpessoa'])['situacao']==='conferir'&&count($GLOBALS['m365_users'])===1,'falta de licença preserva a matrícula sem criar caixa órfã');
+check365(job365((int)$unlicensed['codpessoa'])['situacao']==='conferir'&&count($GLOBALS['m365_users'])===2,'falta de licença preserva a matrícula sem criar caixa órfã');
 
 $automatic=createScholarshipContract($db,$fixture,'000035');
 update_option(Settings::OPTION,array_replace(Settings::read(),['ativo'=>false]));
@@ -213,4 +215,19 @@ try{
     \EducacionalERP\Application\Coligadas::within(999,fn()=>$service->previewExisting($otherPeriod));
     throw new RuntimeException('Período de outra coligada permitido');
 }catch(RuleViolation $e){check365(str_contains($e->getMessage(),'coligada'),'prévia rejeita período fora da coligada');}
+update_option(Settings::OPTION,array_replace(Settings::read(),['ativo'=>true]));
+$corrected=createScholarshipContract($db,$fixture,'000075');$correctedPerson=(int)$corrected['codpessoa'];
+$job=job365($correctedPerson);
+$db->query('UPDATE '.$db->table('microsoft365_contas')." SET tentar_apos='2099-01-01 00:00:00' WHERE idconta<>%d",[(int)$job['idconta']]);
+$db->update('pessoas',$correctedPerson,['email'=>'existente@aluno.example.test']);
+$service->process();
+$job=job365($correctedPerson);
+check365($job['acao']==='criar'&&$job['situacao']==='conferir'&&$job['upn']===null&&$job['idremoto']===null,
+    'criação da matrícula bloqueia endereço realmente existente sem reservar a conta de outra pessoa');
+$row=array_column($service->dashboard(1)['items'],null,'idconta')[$job['idconta']];
+check365((int)$row['idaluno']===(int)$corrected['idaluno'],'a fila identifica a ficha do aluno e continua exibindo o conflito');
+$db->update('pessoas',$correctedPerson,['email'=>'corrigido@aluno.example.test']);
+$service->retry((int)$job['idconta']);$service->process();
+check365(job365($correctedPerson)['upn']==='corrigido@aluno.example.test'&&job365($correctedPerson)['idremoto']&&
+    isset($GLOBALS['m365_users'][$duplicate]),'reprocessamento usa o endereço corrigido na ficha e preserva a conta preexistente');
 echo "MICROSOFT365_OK\n";
