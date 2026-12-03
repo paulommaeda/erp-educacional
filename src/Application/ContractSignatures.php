@@ -3,7 +3,8 @@ declare(strict_types=1);
 namespace EducacionalERP\Application;
 
 use EducacionalERP\Domain\{ContractText,Cpf,Input,RuleViolation,Store};
-use EducacionalERP\Infrastructure\Signature\{Client,Settings};
+use EducacionalERP\Infrastructure\Educbank\Settings as EncryptedSettings;
+use EducacionalERP\Infrastructure\Signature\{Client,Invitation,Settings,WhatsApp};
 use EducacionalERP\Infrastructure\WordPress\Access;
 
 final class ContractSignatures
@@ -42,6 +43,7 @@ final class ContractSignatures
         $automatic=$s['enviar_apos_documentos']&&$c['status']==='ativo'&&!ContractText::signed($c)
             &&in_array($rows[0]['situacao']??null,[null,'preparado','rejeitado'],true);
         return ['configurado'=>$s['base']!==''&&$s['senha']!=='','items'=>$rows,
+            'whatsapp_disponivel'=>Settings::whatsAppEnabled($s),
             'automatico_pendente'=>$automatic&&!empty($c['assinatura_auto_apos']),'automatico_erro'=>$automatic?$c['assinatura_auto_erro']:null];
     }
 
@@ -71,6 +73,83 @@ final class ContractSignatures
         $row=$this->db->get('assinatura_envios',$attempt);
         if((int)$row['idcontrato']!==$id||(int)$row['codcoligada']!==Coligadas::current())throw new RuleViolation('Envio indisponível neste contrato.');
         return $row;
+    }
+
+    public function remind(int $id,int $attempt,array $data,string $key):array
+    {
+        Access::requireManageContracts();
+        $channel=$data['canal']??null;
+        if(!in_array($channel,['email','whatsapp'],true))throw new RuleViolation('Selecione e-mail ou WhatsApp.');
+        $uncertain=['situacao'=>'incerto','mensagem'=>'O envio do lembrete ainda não foi confirmado. Confira o canal antes de solicitar outro.'];
+        $prepare=false;
+        // Commit a claim before contacting a provider. A retry with the same key must not send twice.
+        $claimed=$this->db->atomic(function()use($key,$id,$attempt,$channel,$uncertain,&$prepare){
+            return (new Operations($this->db))->run($key,'lembrete_assinatura',
+                ['idcontrato'=>$id,'idenvio'=>$attempt,'canal'=>$channel],function()use($id,$attempt,$uncertain,&$prepare){
+                    $this->reminderTarget($id,$attempt,true);
+                    $prepare=true;
+                    return $uncertain;
+                });
+        });
+        if(!$prepare)return $claimed;
+
+        $result=$uncertain;$sending=false;
+        try{
+            $result=$this->deliverReminder($id,$attempt,$channel,$key,$sending,$uncertain);
+        }catch(RuleViolation $error){
+            if(!$sending)$result=['situacao'=>'falha','mensagem'=>$error->getMessage()];
+        }catch(\Throwable){
+            if(!$sending)$result=['situacao'=>'falha','mensagem'=>'Não foi possível preparar o lembrete. Tente novamente.'];
+        }
+        $this->db->atomic(function()use($id,$attempt,$channel,$result,$key){
+            $this->db->query('UPDATE '.$this->db->table('operacoes').' SET resposta_json=%s WHERE chave=%s AND codcoligada=%d',
+                [wp_json_encode($result),$key,Coligadas::current()]);
+            $this->db->audit('assinatura_envios',$attempt,'lembrete_assinatura',null,
+                ['idcontrato'=>$id,'canal'=>$channel,'situacao'=>$result['situacao']],$key);
+        });
+        return $result;
+    }
+
+    private function reminderTarget(int $id,int $attempt,bool $lock=false):array
+    {
+        $contract=$this->contract($id,$lock);
+        $row=$this->db->get('assinatura_envios',$attempt,$lock);
+        if((int)$row['idcontrato']!==$id||(int)$row['codcoligada']!==Coligadas::current())throw new RuleViolation('Envio indisponível neste contrato.');
+        if(ContractText::signed($contract)||$contract['status']!=='ativo'||!in_array($row['situacao'],['sent','viewed'],true)||!$row['uuid']
+            ||!self::matchesRevision($contract,$row))throw new RuleViolation('O lembrete exige um convite vigente e pendente de assinatura.');
+        $table=$this->db->table('assinatura_envios');
+        $latest=$this->db->row("SELECT idenvio FROM $table WHERE idcontrato=%d AND codcoligada=%d ORDER BY revisao DESC LIMIT 1".($lock?' FOR UPDATE':''),[$id,Coligadas::current()]);
+        if((int)($latest['idenvio']??0)!==$attempt)throw new RuleViolation('Abra a revisão atual do contrato para enviar o lembrete.');
+        return [$contract,$row];
+    }
+
+    private function deliverReminder(int $id,int $attempt,string $channel,string $key,bool &$sending,array $uncertain):array
+    {
+        [$contract,$row]=$this->reminderTarget($id,$attempt);
+        $person=$this->db->get('pessoas',(int)$contract['codpessoa_rf_atual']);
+        $email=(string)$person['email'];
+        if(!(int)$person['ativo']||!is_email($email))throw new RuleViolation('Confira o e-mail do responsável financeiro na ficha da pessoa.');
+        $settings=Settings::read();
+        if($channel==='whatsapp'){
+            if(!Settings::whatsAppEnabled($settings))throw new RuleViolation('Ative a integração com WhatsApp nesta coligada.');
+            $number=WhatsApp::number((string)$person['telefone']);
+            if($number===null)throw new RuleViolation('Confira o telefone do responsável financeiro na ficha da pessoa.');
+            $token=EncryptedSettings::reveal($settings['whatsapp_token']);
+        }
+        $url=Invitation::link($row,$email);
+        $school=$this->db->get('coligadas',Coligadas::current())['nome'];
+        $message="Olá! O contrato {$contract['numero']} de $school aguarda sua assinatura. Acesse seu convite para continuar:\n$url";
+        $sending=true;
+        if($channel==='email'){
+            return wp_mail($email,'Lembrete de assinatura do contrato · '.$school,$message)
+                ?['situacao'=>'enviado','mensagem'=>'Lembrete encaminhado por e-mail.']
+                :['situacao'=>'falha','mensagem'=>'O serviço de e-mail do WordPress informou falha no envio.'];
+        }
+        $response=WhatsApp::post($settings['whatsapp_url'],$token,$number,$message,hash('sha256',$row['referencia'].':lembrete:'.$key));
+        $code=(int)wp_remote_retrieve_response_code($response);
+        if(is_wp_error($response)||$code===0||$code>=500)return $uncertain;
+        if($code<200||$code>=300)return ['situacao'=>'falha','mensagem'=>'A NX Systems recusou o lembrete (HTTP '.$code.'). Confira o número ou a integração.'];
+        return ['situacao'=>'enviado','mensagem'=>'Lembrete aceito pela NX Systems para envio por WhatsApp.'];
     }
 
     public function send(int $id,array $data,string $key):array

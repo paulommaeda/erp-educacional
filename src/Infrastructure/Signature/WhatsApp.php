@@ -57,12 +57,10 @@ final class WhatsApp
             try{$token=EncryptedSettings::reveal($settings['whatsapp_token']);}catch(RuleViolation){return;}
             [$number,$url,$school]=$context;
             $message="Olá! $school disponibilizou um contrato para sua assinatura. Abra o link individual e confirme seus dados no portal de assinatura:\n$url";
-            $body=wp_json_encode(['body'=>$message,'number'=>$number,'externalKey'=>hash('sha256',$row['referencia'].':whatsapp'),'isClosed'=>false]);
             $sending=(bool)$this->db->query("UPDATE $table SET whatsapp_situacao='enviando'
                 WHERE idenvio=%d AND whatsapp_situacao='preparando' AND whatsapp_tentar_em=%s",[$id,$lease]);
             if(!$sending)return;
-            $response=wp_safe_remote_post($settings['whatsapp_url'].'/',['timeout'=>8,'redirection'=>0,'limit_response_size'=>8192,
-                'headers'=>['Authorization'=>'Bearer '.$token,'Content-Type'=>'application/json','Accept'=>'application/json'],'body'=>$body]);
+            $response=self::post($settings['whatsapp_url'],$token,$number,$message,hash('sha256',$row['referencia'].':whatsapp'));
             if(is_wp_error($response)){$state='incerto';return;}
             $code=(int)wp_remote_retrieve_response_code($response);
             if($code>=200&&$code<300){$state='enviado';return;}
@@ -98,30 +96,19 @@ final class WhatsApp
         if(!(int)$person['ativo'])return null;
         $number=self::number((string)$person['telefone']);
         if($number===null)throw new RuleViolation('Confira o telefone do responsável financeiro.');
-        $invitation=Client::request($row['api_base'],'/contracts/'.$row['uuid'].'/invitation','GET',null,false,8);
-        if(($invitation['uuid']??null)!==$row['uuid']||($invitation['external_ref']??null)!==$row['referencia']
-            ||($invitation['issued_sha256']??null)!==$row['original_hash']
-            ||strcasecmp((string)($invitation['guardian_email']??''),(string)$person['email'])!==0)
-            throw new RuleViolation('Convite incompatível com o responsável atual.',409);
-        $url=$invitation['url']??null;
-        if(!is_string($url)||!self::validUrl($url,$row['api_base'],$row['uuid']))
-            throw new RuleViolation('Link de assinatura inválido.',409);
+        $url=Invitation::link($row,(string)$person['email']);
         $school=$this->db->get('coligadas',Coligadas::current())['nome'];
         return [$number,$url,$school];
     }
 
-    private static function validUrl(string $url,string $base,string $uuid):bool
+    public static function post(string $url,string $token,string $number,string $message,string $key):array|\WP_Error
     {
-        if(!filter_var($url,FILTER_VALIDATE_URL)||strlen($url)>1024)return false;
-        $link=wp_parse_url($url);$site=wp_parse_url($base);
-        if(($link['scheme']??'')!=='https'||isset($link['user'])||isset($link['pass'])
-            ||strcasecmp($link['host']??'',$site['host']??'')!==0||($link['port']??443)!==($site['port']??443)
-            ||!preg_match('/^[a-f0-9]{64}$/D',$link['fragment']??''))return false;
-        parse_str($link['query']??'',$query);
-        return ($query['edu_sign']??null)===$uuid;
+        $body=wp_json_encode(['body'=>$message,'number'=>$number,'externalKey'=>$key,'isClosed'=>false]);
+        return wp_safe_remote_post($url.'/',['timeout'=>8,'redirection'=>0,'limit_response_size'=>8192,
+            'headers'=>['Authorization'=>'Bearer '.$token,'Content-Type'=>'application/json','Accept'=>'application/json'],'body'=>$body]);
     }
 
-    private static function number(string $phone):?string
+    public static function number(string $phone):?string
     {
         $phone=trim($phone);
         if(!preg_match('/^\+?[0-9().\s-]+$/D',$phone))return null;

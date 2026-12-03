@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.82
+Stable tag: 0.19.83
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,10 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.83 =
+* Lembretes manuais de assinatura por e-mail e WhatsApp para o responsável financeiro, com o link de convite vigente.
+* Coluna Envio para assinatura na lista de contratos e acesso rápido aos lembretes.
 
 = 0.19.82 =
 * Faixas de aula por curso e turno, com migração das faixas anteriores para os turnos já vinculados e formulário adaptado a telas menores.

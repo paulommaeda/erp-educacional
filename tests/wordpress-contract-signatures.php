@@ -41,8 +41,12 @@ $prefix=$wpdb->prefix;$saved=[];$actor=0;$tag=bin2hex(random_bytes(4));
 foreach(['ederp_schema_version','ederp_schema_error','ederp_schema_integrity','ederp_schema_attempt_release','ederp_assinatura','ederp_pontualidade',SchoolIdentity::option(),'edu_sign_schema','edu_sign_settings'] as $k)$saved[$k]=get_option($k,null);
 $key=static fn()=>bin2hex(random_bytes(16));$secret=$key().$key();$base='https://signing.example.test/wp-json/edu-sign/v1';$callback='https://erp.example.test/wp-json/erp-educacional/v1/assinatura-eletronica/retorno';
 $otp='';$delivered=[];$issuedBodies=[];$dropNext=false;$offlineIssue=false;$failDownload=false;$blocked=false;$deliverNow=true;
-$nx='https://appapi.nxsystems.com.br/v2/api/external/11111111-2222-4333-8444-555555555555';$whatsApp=[];$nxResponse=202;
-add_filter('pre_wp_mail',static function($pre,$mail)use(&$otp){if(preg_match('/([0-9]{6})\./u',$mail['message'],$m))$otp=$m[1];return true;},999,2);
+$nx='https://appapi.nxsystems.com.br/v2/api/external/11111111-2222-4333-8444-555555555555';$whatsApp=[];$nxResponse=202;$reminderMail=[];
+add_filter('pre_wp_mail',static function($pre,$mail)use(&$otp,&$reminderMail){
+    if(str_starts_with($mail['subject'],'Lembrete de assinatura do contrato'))$reminderMail[]=$mail;
+    if(preg_match('/([0-9]{6})\./u',$mail['message'],$m))$otp=$m[1];
+    return true;
+},999,2);
 try{
     $wpdb->prefix='es_'.$tag.'_';$db=new Database($wpdb);$previous=$db->schema();unset($previous['assinatura_envios']);$db=fixtureM($previous);
     $tables=array_intersect_key($previous,array_flip(['contratos','parcelas','lancamentos','baixas','aluno_bolsas','contrato_bolsas_aluno']));$before=snapshotM($db,$tables);
@@ -278,6 +282,33 @@ try{
     sigCheck(count($whatsApp)===3&&sigReq($retryPath)->get_data()['items'][0]['whatsapp_situacao']==='incerto'
         &&json_decode($whatsApp[1]['body'],true)['externalKey']===json_decode($whatsApp[2]['body'],true)['externalKey'],
         'timeout ambíguo fica a confirmar e a fila mantém a referência da mensagem');
+    $reminder=$pathWA.'/'.$waJob['idenvio'].'/lembrete';$nxResponse=202;
+    $invitation=EduSign\Contracts::invite(EduSign\Store::contract($waJob['uuid']));
+    $emailKey=['Idempotency-Key'=>$key()];$issueCount=count($issuedBodies);
+    wp_set_current_user(0);
+    sigCheck(sigReq($reminder,'POST',['canal'=>'email'])->get_status()===401,'lembrete manual exige autorização');
+    wp_set_current_user($admin->ID);
+    $emailReminder=sigPass(sigReq($reminder,'POST',['canal'=>'email'],$emailKey),'lembrete manual por e-mail');
+    sigCheck(sigReq($reminder,'POST',['canal'=>'email'],$emailKey)->get_data()===$emailReminder&&count($reminderMail)===1
+        &&$emailReminder['situacao']==='enviado'&&$reminderMail[0]['to']==='bolsa@example.test'
+        &&str_contains($reminderMail[0]['message'],'#'.$invitation),'e-mail chega ao responsável com convite vigente e recarga não duplica envio');
+    $waKey=['Idempotency-Key'=>$key()];
+    $waReminder=sigPass(sigReq($reminder,'POST',['canal'=>'whatsapp'],$waKey),'lembrete manual por WhatsApp');
+    $last=json_decode(end($whatsApp)['body'],true);
+    sigCheck(sigReq($reminder,'POST',['canal'=>'whatsapp'],$waKey)->get_data()===$waReminder&&count($whatsApp)===4
+        &&$waReminder['situacao']==='enviado'&&$last['number']==='5541999991234'&&str_contains($last['body'],'#'.$invitation)
+        &&$nxBody['externalKey']!==$last['externalKey'],'WhatsApp reaproveita o convite com uma referência de entrega própria');
+    $nxResponse=0;$uncertainKey=['Idempotency-Key'=>$key()];
+    $uncertain=sigReq($reminder,'POST',['canal'=>'whatsapp'],$uncertainKey)->get_data();
+    sigCheck($uncertain['situacao']==='incerto'&&sigReq($reminder,'POST',['canal'=>'whatsapp'],$uncertainKey)->get_data()===$uncertain
+        &&count($whatsApp)===5,'timeout no lembrete fica registrado sem repetição do disparo');
+    sigReq($config,'POST',array_replace($waConfig,['whatsapp_ativo'=>false]));
+    sigCheck(sigReq($reminder,'POST',['canal'=>'whatsapp'])->get_data()['situacao']==='falha'&&count($whatsApp)===5
+        &&sigReq($reminder,'POST',['canal'=>'email'])->get_data()['situacao']==='enviado','WhatsApp desligado preserva lembrete por e-mail');
+    sigCheck(count($issuedBodies)===$issueCount&&EduSign\Contracts::invite(EduSign\Store::contract($waJob['uuid']))===$invitation
+        &&!str_contains(wp_json_encode([$emailReminder,$waReminder]),$invitation),'lembretes preservam revisão e link sem devolver o convite ao navegador');
+    sigReq($pathWA.'/'.$waJob['idenvio'].'/cancelar','POST',[]);
+    sigCheck(sigReq($reminder,'POST',['canal'=>'email'])->get_status()===422&&count($reminderMail)===2,'convite cancelado não recebe lembrete');
     sigCheck(!$blocked,'todo o transporte ocorreu entre as rotas locais das duas extensões');
     echo "WORDPRESS_CONTRACT_SIGNATURES_OK: $checks verificações / WordPress $wp_version / MariaDB ".$wpdb->db_version()." / Assinatura ".EduSign\VERSION."\n";
 }finally{

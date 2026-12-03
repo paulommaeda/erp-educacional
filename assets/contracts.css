@@ -20,6 +20,8 @@
 
 .erp-contract-signature{padding:16px;margin:18px 0;border:1px solid var(--j-line,#c5d9cf);border-radius:12px;line-height:1.6}.erp-contract-signature.signed{background:#e4f3e9;border-color:#a4cbb2}.erp-contract-signature p{font-size:13px}.erp-contract-signature .ederp-check{display:flex;align-items:center;gap:8px}.ederp .erp-contract-signature input[type=checkbox]{width:20px;height:20px;min-height:20px;flex:0 0 20px}
 .erp-contract-table :is(th,td).erp-contract-signed{text-align:center}
+.erp-contract-dispatch{display:inline-block;line-height:1.4}
+.erp-contract-dispatch.sent{background:#e4f3e9;color:#185940}
 .erp-contract-signature-check{display:flex;justify-content:center;align-items:center;min-height:28px}
 .ederp .erp-contract-signature-check input[type=checkbox]{width:16px;height:16px;min-height:16px;margin:0}
 .erp-contract-signature-check input:disabled{opacity:1}
