@@ -8,7 +8,7 @@ function click(root, label) {
 }
 (async () => {
     const x = await setup({contract:{responsavel:'RESPONSÁVEL TESTE',responsavel_email:'familia@example.test'}});
-    const original = x.w.fetch, calls = [];
+    const original = x.w.fetch, calls = [], filters = [];
     const settings = {base:'https://signing.example.test/wp-json/edu-sign/v1',usuario:'gestor',tem_senha:true,tem_segredo:true,retorno:'https://erp.example.test/wp-json/erp-educacional/v1/assinatura-eletronica/retorno',enviar_apos_documentos:false};
     let rows = [], signed = false, batched = false;
     const row = {idenvio:4,revisao:1,situacao:'sent',uuid:'7c3fd426-269b-4b93-9513-255d55881215',referencia:'erp-teste/coligada-1/contrato-1/rev-1'};
@@ -18,8 +18,10 @@ function click(root, label) {
             const response = await original(raw, options);
             if (signed && route === 'contratos/1' && !body) return {ok:true,json:async()=>({...await response.json(),assinado_em:'2026-11-20 12:00:00',assinado_por_nome:'RESPONSÁVEL TESTE'})};
             if (route==='contratos' && !body) return {ok:true,json:async()=>{
+                filters.push(new URL(raw).searchParams.get('assinatura'));
                 const data=await response.json();
-                return {...data,items:data.items.map(c=>({...c,envio_assinatura:rows[0]??null}))};
+                return {...data,items:data.items.map(c=>({...c,envio_assinatura:rows[0]??null,
+                    assinatura_situacao:signed?'assinado_eletronico':rows[0]?.situacao??'nao_enviado'}))};
             }};
             return response;
         }
@@ -76,12 +78,17 @@ function click(root, label) {
     dialog = x.d.querySelector('dialog');
     assert.match(dialog.textContent,/familia@example.test/);
     assert.match(x.d.querySelector('tbody [data-label="Envio para assinatura"]').textContent,/Não enviado/);
+    assert.ok(!x.d.querySelector('th.erp-contract-signed, td[data-label="Assinado"]'));
+    const filter=x.d.querySelector('select[name="assinatura"]');
+    assert.deepEqual([...filter.options].map(o=>o.value),['','assinado','nao_assinado','nao_enviado','automatico_pendente','automatico_erro',
+        'preparado','draft','sent','viewed','assinado_eletronico','assinado_registrado','revisao_assinada','rejeitado','expired','cancelled']);
     click(dialog,'Enviar PDF para assinatura');await wait();
     const issue = calls.find(c=>c.route.endsWith('/enviar'));
     assert.ok(issue.headers['Idempotency-Key']);
     assert.equal(issue.body.versao,'4');
     assert.match(dialog.textContent,/Convite solicitado/);
     assert.match(x.d.querySelector('tbody [data-label="Envio para assinatura"]').textContent,/Enviado para assinatura/);
+    assert.ok(x.d.querySelector('tbody .erp-contract-dispatch.sent'));
     assert.equal([...dialog.querySelectorAll('button')].some(b=>b.textContent==='Enviar PDF para assinatura'),false);
     click(dialog,'Enviar lembrete');await wait();
     const reminder=[...x.d.querySelectorAll('dialog')].at(-1);
@@ -95,6 +102,10 @@ function click(root, label) {
     click(dialog,'Consultar situação');await wait();await wait();
     assert.match(x.d.querySelector('dialog').textContent,/Baixar PDF assinado/);
     assert.equal(x.d.querySelector('dialog [name=assinado]').checked,true);
+    assert.ok(x.d.querySelector('tbody .erp-contract-dispatch.assinado_eletronico'));
+    x.d.querySelector('dialog').close();
+    filter.value='expired';filter.dispatchEvent(new x.w.Event('change'));await wait();
+    assert.equal(filters.at(-1),'expired');
     assert.deepEqual(x.errors,[]);x.dom.window.close();
     const restricted=await setup({caps:{discounts:true}});
     assert.doesNotMatch(restricted.d.body.textContent,/Configurar assinatura eletrônica|Enviar PDF para assinatura/);

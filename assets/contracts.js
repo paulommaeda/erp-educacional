@@ -13,6 +13,11 @@
   const field=(name,label,value='',type='text',required=true)=>{const node=h('label',label),input=h(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;input.name=name;input.value=value??'';input.required=required;if(type==='number'){input.min=1;input.max=120;input.step=1;}node.append(input);return {node,input};};
   const choice=(name,label,items)=>{const node=h('label',label),input=h('select');input.name=name;for(const [v,t]of items)input.append(new Option(t,v));node.append(input);return {node,input};};
   const feedback=()=>{const p=h('p','','erp-contract-feedback');p.setAttribute('role','status');return p;};
+  const signatureStates={nao_enviado:'Não enviado',automatico_pendente:'Em verificação automática',automatico_erro:'Envio automático com erro',
+    preparado:'Envio a confirmar',draft:'Rascunho',sent:'Enviado para assinatura',
+    viewed:'Visualizado pelo responsável',assinado_eletronico:'Assinado eletronicamente',assinado_registrado:'Assinatura registrada',
+    revisao_assinada:'Revisão anterior assinada',rejeitado:'Envio recusado',expired:'Expirado',cancelled:'Envio cancelado'};
+  const signatureBadge=(state,text=signatureStates[state])=>h('span',text,'erp-contract-badge erp-contract-dispatch '+state);
   const link=(text,view,params={})=>{const a=h('a',text,'erp-link-button'),u=new URL(EDERP.front?EDERP.portal:EDERP.admin,location.href);u.searchParams.set(EDERP.front?'erp_tela':'page',EDERP.front?view:'ederp-'+view);for(const [key,value]of Object.entries(params))u.searchParams.set(key,value);a.href=u.href;return a;};
   function apiUrl(path){
     const base=new URL(EDERP.root,location.href);
@@ -41,7 +46,8 @@
   const searchForm=h('form',undefined,'erp-contract-filters');
   const search=field('search','Buscar por aluno, RA ou contrato','','search',false);
   const status=choice('status','Situação',[['','Todas'],['ativo','Ativos'],['pendente','Aguardando parcelas'],['cancelado','Cancelados']]);
-  const signatureFilter=choice('assinatura','Assinatura',[['','Todos'],['assinado','Assinados'],['nao_assinado','Não assinados']]);
+  const signatureFilter=choice('assinatura','Assinatura',[['','Todos'],['assinado','Todos os assinados'],['nao_assinado','Todos os não assinados'],
+    ...(canContracts?Object.entries(signatureStates):[])]);
   signatureFilter.input.setAttribute('aria-label','Assinatura');
   const find=h('button','Buscar');find.type='submit';
   search.input.maxLength=191;searchForm.append(search.node,status.node);
@@ -129,15 +135,15 @@
 
   function contractTable(){
     const table=h('table',undefined,'erp-contract-table'),head=h('thead'),tr=h('tr');
-    const columns=canContracts?['Contrato e aluno','Período e turma','Condições','Situação','Envio para assinatura','Assinado','Ações']:
-      ['Contrato e aluno','Período e turma','Condições','Venc.','Pontualidade','Descontos incondicionais','Assinado'];
+    const columns=canContracts?['Contrato e aluno','Período e turma','Condições','Situação','Envio para assinatura','Ações']:
+      ['Contrato e aluno','Período e turma','Condições','Venc.','Pontualidade','Descontos incondicionais','Assinatura'];
     for(const title of columns){
-      const heading=h('th',title,title==='Assinado'?'erp-contract-signed':'');
+      const heading=h('th',title);
       heading.scope='col';tr.append(heading);
     }
     head.append(tr);table.append(head);const body=h('tbody');
     for(const c of rows){
-      const row=h('tr'),who=h('td'),school=h('td'),terms=h('td'),state=h('td'),signed=h('td',undefined,'erp-contract-signed'),actions=h('td',undefined,'erp-contract-row-menu');
+      const row=h('tr'),who=h('td'),school=h('td'),terms=h('td'),state=h('td'),actions=h('td',undefined,'erp-contract-row-menu');
       who.dataset.label='Contrato e aluno';
       if(canContracts&&selectable(c)){
         const label=h('label',undefined,'erp-contract-selection'),input=h('input');
@@ -152,22 +158,11 @@
       terms.dataset.label='Condições';terms.append(h('strong',money(c.valor_liquido_total)),h('small',c.quantidade_parcelas+' parcelas · '+date(c.primeiro_vencimento)));
       state.dataset.label='Situação';state.append(h('span',c.status==='cancelado'?'Cancelado':Number(c.parcelas_geradas)?'Parcelas geradas':'Aguardando parcelas','erp-contract-badge'));
       const envio=c.envio_assinatura;
-      const dispatch=h('td');dispatch.dataset.label='Envio para assinatura';
-      const dispatchLabels={...signatureLabels,sent:'Enviado para assinatura',viewed:'Visualizado pelo responsável',
-        signed:Number(envio?.vinculado)?'Assinado eletronicamente':'Revisão anterior assinada'};
-      const currentStatus=envio?.situacao;
-      const sent=['sent','viewed','signed'].includes(currentStatus);
-      const badge=h('span',dispatchLabels[currentStatus]||'Não enviado','erp-contract-badge erp-contract-dispatch');
-      if(sent)badge.classList.add('sent');
+      const dispatch=h('td');dispatch.dataset.label=canContracts?'Envio para assinatura':'Assinatura';
+      const currentStatus=c.assinatura_situacao||(c.assinado_em?'assinado_registrado':canContracts?'nao_enviado':'nao_assinado');
+      const badge=signatureBadge(currentStatus,!canContracts&&!c.assinado_em?'Não assinado':signatureStates[currentStatus]);
       if(currentStatus==='sent')badge.title='Convite encaminhado ao serviço de assinatura.';
       dispatch.append(badge);
-
-      signed.dataset.label='Assinado';
-      const signatureCheck=h('div',undefined,'erp-contract-signature-check'),check=h('input');
-      check.type='checkbox';check.checked=!!c.assinado_em;check.disabled=!!c.assinado_em||!canContracts;
-      check.setAttribute('aria-label','Contrato '+c.numero+' assinado');
-      check.onchange=()=>{check.checked=false;openContract(c.idcontrato);};
-      signatureCheck.append(check);signed.append(signatureCheck);
 
       actions.dataset.label='Ações';
       const actionsForContract=[];
@@ -181,7 +176,7 @@
       }
       if(canContracts&&canDiscounts&&c.status==='ativo')actionsForContract.push(button('Bolsas e descontos',()=>window.EDERPContractDiscounts.open(c.idaluno,c.idcontrato,load).catch(e=>{notice.textContent=e.message;})));
       if(actionsForContract.length)actions.append(window.EDERPActionMenu.create(actionsForContract,root,'Ações do contrato '+c.numero));
-      if(canContracts)row.append(who,school,terms,state,dispatch,signed,actions);
+      if(canContracts)row.append(who,school,terms,state,dispatch,actions);
       else{
         const due=h('td',c.dia_vencimento??'—'),punctuality=h('td'),discounts=h('td');
         due.dataset.label='Venc.';
@@ -190,7 +185,7 @@
           h('small',c.quantidade_parcelas+' parcelas · '+amountRange(c,'original_parcela')+' original'),h('small',money(c.valor_liquido_total)+' líquidos'));
         punctuality.append(h('strong',c.pontualidade_total===null?'—':money(c.pontualidade_total)+' total'),h('small',amountRange(c,'pontualidade')+' por parcela'));
         discounts.append(h('strong',money(c.desconto_incondicional_total)+' total'),h('small',amountRange(c,'desconto_parcela')+' por parcela'));
-        row.append(who,school,terms,due,punctuality,discounts,signed);
+        row.append(who,school,terms,due,punctuality,discounts,dispatch);
       }
       body.append(row);
     }
@@ -561,7 +556,10 @@
       }
       for(const row of rows){
         const item=h('article',undefined,'erp-scholarship-card'),ref=path+'/'+row.idenvio;
-        item.append(h('strong','Revisão '+row.revisao+' · '+(signatureLabels[row.situacao]||row.situacao)),h('p','Referência '+row.referencia));
+        const revision=h('div',undefined,'erp-contract-toolbar');
+        const state=row.situacao==='signed'?(Number(row.vinculado)?'assinado_eletronico':'revisao_assinada'):row.situacao;
+        revision.append(h('strong','Revisão '+row.revisao),signatureBadge(state,row.situacao==='sent'?signatureLabels.sent:signatureStates[state]||row.situacao));
+        item.append(revision,h('p','Referência '+row.referencia));
         const whatsappLabels={pendente:'Na fila',preparando:'Preparando convite',enviando:'Enviando',enviado:'Aceito pela NX Systems',falha:'Falha no envio',incerto:'Envio a confirmar na NX Systems',cancelado:'Convite indisponível'};
         if(whatsappLabels[row.whatsapp_situacao])item.append(h('p','WhatsApp · '+whatsappLabels[row.whatsapp_situacao]));
         if(row.uuid)item.append(h('p','Protocolo '+row.uuid));

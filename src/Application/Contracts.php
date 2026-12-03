@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace EducacionalERP\Application;
 
 use EducacionalERP\Domain\{Store,Input,Money,RuleViolation};
+use EducacionalERP\Infrastructure\Signature\Settings as SignatureSettings;
 use EducacionalERP\Infrastructure\WordPress\{Access,ReportPolicy};
 
 final class Contracts
@@ -11,21 +12,44 @@ final class Contracts
     public static function summary(array $contract):array {return array_intersect_key($contract,array_flip(['idcontrato','numero','codcoligada','status','quantidade_parcelas','primeiro_vencimento','valor_liquido_total','parcelas_geradas','versao','assinado_em']));}
     private const LIST_COLUMNS='c.idcontrato,c.numero,c.versao,c.status,c.assinado_em,c.parcelas_geradas,c.valor_liquido_total,c.quantidade_parcelas,c.primeiro_vencimento,a.idaluno,a.ra,p.nome AS aluno,t.nome AS turma,pl.codigo AS periodo';
     private const SUMMARY_COLUMNS=',c.valor_original_total,c.desconto_incondicional_total,c.pontualidade_snapshot,c.codcoligada';
+    private const SIGNATURE_STATES=['nao_enviado','automatico_pendente','automatico_erro','preparado','draft','sent','viewed','assinado_eletronico',
+        'assinado_registrado','revisao_assinada','rejeitado','expired','cancelled'];
+
+    private static function signatureState():string
+    {
+        $automatic='';
+        if(SignatureSettings::read()['enviar_apos_documentos']){
+            $eligible="c.status='ativo' AND (s.situacao IS NULL OR s.situacao IN ('preparado','rejeitado'))";
+            $automatic="WHEN $eligible AND c.assinatura_auto_erro<>'' THEN 'automatico_erro'
+                        WHEN $eligible AND c.assinatura_auto_apos IS NOT NULL THEN 'automatico_pendente'";
+        }
+        return "CASE
+            WHEN c.assinado_em IS NOT NULL AND s.situacao='signed' AND s.vinculado=1 THEN 'assinado_eletronico'
+            WHEN c.assinado_em IS NOT NULL THEN 'assinado_registrado'
+            WHEN s.situacao='signed' THEN 'revisao_assinada'
+            $automatic
+            ELSE COALESCE(s.situacao,'nao_enviado') END";
+    }
 
     public function listing(array $query):array
     {
         Access::requireReadContracts();
         $page=max(1,min(100000,(int)($query['page']??1)));
         $period=SchoolSettings::resolve($query['codperiodo']??null);
-        [$from,$args]=$this->filters($query,$period);
-        $total=(int)$this->db->row('SELECT COUNT(*) AS n'.$from,$args)['n'];
         $financial=($query['visao']??null)==='bolsas';
+        $signatureState=!$financial&&Access::canManageContracts()?self::signatureState():null;
+        [$from,$args]=$this->filters($query,$period,$signatureState);
+        $total=(int)$this->db->row('SELECT COUNT(*) AS n'.$from,$args)['n'];
         $columns=self::LIST_COLUMNS.($financial?self::SUMMARY_COLUMNS:'');
+        if($signatureState!==null)$columns.=', '.$signatureState.' AS assinatura_situacao,s.idenvio,s.situacao AS envio_situacao,s.vinculado';
         $items=$this->db->rows('SELECT '.$columns.$from.' ORDER BY c.idcontrato DESC LIMIT 20 OFFSET %d',[...$args,($page-1)*20]);
         if($financial)return ['items'=>(new ContractFinancialSummary($this->db))->listing($items),'total'=>$total,'page'=>$page];
-        if($items&&Access::canManageContracts()){
-            $latest=(new ContractSignatures($this->db))->latestForContracts(array_map('intval',array_column($items,'idcontrato')));
-            foreach($items as &$item)$item['envio_assinatura']=$latest[$item['idcontrato']]??null;
+        if($signatureState!==null){
+            foreach($items as &$item){
+                $item['envio_assinatura']=$item['idenvio']===null?null:['idcontrato'=>$item['idcontrato'],
+                    'idenvio'=>$item['idenvio'],'situacao'=>$item['envio_situacao'],'vinculado'=>$item['vinculado']];
+                unset($item['idenvio'],$item['envio_situacao'],$item['vinculado']);
+            }
             unset($item);
         }
         return ['items'=>$items,'total'=>$total,'page'=>$page];
@@ -39,9 +63,15 @@ final class Contracts
         return (new ContractFinancialSummary($this->db))->listing($items);
     }
 
-    private function filters(array $query,int $period):array
+    private function filters(array $query,int $period,?string $signatureState=null):array
     {
-        $from=' FROM '.$this->db->table('contratos').' c JOIN '.$this->db->table('matriculas').' m ON m.idmatricula=c.idmatricula JOIN '.$this->db->table('alunos').' a ON a.idaluno=m.idaluno JOIN '.$this->db->table('pessoas').' p ON p.codpessoa=a.codpessoa JOIN '.$this->db->table('turmas').' t ON t.idturma=m.idturma_atual JOIN '.$this->db->table('periodos_letivos').' pl ON pl.codperiodo=m.codperiodo WHERE c.codcoligada=%d AND c.excluido_em IS NULL';$args=[Coligadas::current()];
+        $from=' FROM '.$this->db->table('contratos').' c JOIN '.$this->db->table('matriculas').' m ON m.idmatricula=c.idmatricula JOIN '.$this->db->table('alunos').' a ON a.idaluno=m.idaluno JOIN '.$this->db->table('pessoas').' p ON p.codpessoa=a.codpessoa JOIN '.$this->db->table('turmas').' t ON t.idturma=m.idturma_atual JOIN '.$this->db->table('periodos_letivos').' pl ON pl.codperiodo=m.codperiodo';
+        if($signatureState!==null){
+            $s=$this->db->table('assinatura_envios');
+            $from.=" LEFT JOIN $s s ON s.idenvio=(SELECT latest.idenvio FROM $s latest
+                WHERE latest.idcontrato=c.idcontrato AND latest.codcoligada=c.codcoligada ORDER BY latest.revisao DESC LIMIT 1)";
+        }
+        $from.=' WHERE c.codcoligada=%d AND c.excluido_em IS NULL';$args=[Coligadas::current()];
         if($period){$from.=' AND m.codperiodo=%d';$args[]=$period;}
         if(!empty($query['idturma'])){$from.=' AND m.idturma_atual=%d';$args[]=Input::id($query['idturma']);}
         $search=trim((string)($query['search']??''));if(strlen($search)>191)throw new RuleViolation('Busca muito longa.');
@@ -50,12 +80,16 @@ final class Contracts
         $status=(string)($query['status']??'');if($status!==''&&!in_array($status,['ativo','cancelado','pendente'],true))throw new RuleViolation('Situação de contrato inválida.');
         if($status==='pendente')$from.=" AND c.status='ativo' AND c.parcelas_geradas=0";elseif($status!==''){$from.=' AND c.status=%s';$args[]=$status;}
         $signature=$query['assinatura']??'';
-        $from.=match($signature){
-            ''=>'',
-            'assinado'=>' AND c.assinado_em IS NOT NULL',
-            'nao_assinado'=>' AND c.assinado_em IS NULL',
-            default=>throw new RuleViolation('Filtro de assinatura inválido.')
-        };
+        if($signatureState!==null&&in_array($signature,self::SIGNATURE_STATES,true)){
+            $from.=' AND ('.$signatureState.')=%s';$args[]=$signature;
+        }else{
+            $from.=match($signature){
+                ''=>'',
+                'assinado'=>' AND c.assinado_em IS NOT NULL',
+                'nao_assinado'=>' AND c.assinado_em IS NULL',
+                default=>throw new RuleViolation('Filtro de assinatura inválido.')
+            };
+        }
         return [$from,$args];
     }
 

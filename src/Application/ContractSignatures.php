@@ -47,25 +47,6 @@ final class ContractSignatures
             'automatico_pendente'=>$automatic&&!empty($c['assinatura_auto_apos']),'automatico_erro'=>$automatic?$c['assinatura_auto_erro']:null];
     }
 
-    /** Current request metadata for a page of contracts already scoped to the active company. */
-    public function latestForContracts(array $ids):array
-    {
-        Access::requireManageContracts();
-        if(!$ids)return [];
-        $table=$this->db->table('assinatura_envios');
-        $placeholders=implode(',',array_fill(0,count($ids),'%d'));
-        $rows=$this->db->rows(
-            "SELECT current_envio.idcontrato,current_envio.idenvio,current_envio.situacao,current_envio.vinculado
-             FROM $table current_envio
-             JOIN (SELECT idcontrato,MAX(revisao) AS revisao FROM $table
-                   WHERE codcoligada=%d AND idcontrato IN ($placeholders) GROUP BY idcontrato) latest
-                ON current_envio.idcontrato=latest.idcontrato AND current_envio.revisao=latest.revisao
-             WHERE current_envio.codcoligada=%d",
-            [Coligadas::current(),...$ids,Coligadas::current()]
-        );
-        return array_column($rows,null,'idcontrato');
-    }
-
     private function attempt(int $id,int $attempt):array
     {
         Access::requireManageContracts();
