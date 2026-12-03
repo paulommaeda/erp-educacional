@@ -118,21 +118,25 @@ final class EducbankIntegration
     private function work(array $job,array $s):void
     {
         if($this->ignored($job))return;
-        $client=new Client($s);$builder=new EducbankPayload($this->db);$m=$this->db->get('matriculas',(int)$job['idmatricula']);
+        $m=$this->db->get('matriculas',(int)$job['idmatricula']);
         $outbox=new EducbankOutbox($this->db);
         if($job['tipo']==='matricula'&&in_array($m['status'],['cancelada','transferencia_externa'],true)){$this->finish($job,($job['idremoto']||$job['identidade_hash'])?'revisao':'ignorado',['erro'=>($job['idremoto']||$job['identidade_hash'])?'Matrícula encerrada no ERP. Confira a situação acadêmica no Educbank; cancelamentos de faturas são enviados separadamente.':null]);return;}
         if($job['tipo']==='matricula'){
             $contracts=$outbox->signedContracts((int)$m['idmatricula']);
-            if(!$job['idremoto']&&!$contracts){$this->finish($job,EducbankOutbox::WAITING_SIGNATURE);return;}
             if(\EducacionalERP\Domain\EnrollmentStatus::open($m['status'])){
                 foreach($contracts as $contract){
                     if((int)$contract['parcelas_geradas'])continue;
                     (new AcademicService($this->db,new Operations($this->db)))->generateSignedInstallments((int)$contract['idcontrato']);
                 }
             }
+            if($this->skipScholarship($outbox,$job,$m))return;
+            if(!$job['idremoto']&&!$contracts){$this->finish($job,EducbankOutbox::WAITING_SIGNATURE);return;}
         }
+        $client=new Client($s);$builder=new EducbankPayload($this->db);
         if($job['tipo']==='fatura'){
             $title=$this->db->get('lancamentos',(int)$job['idlancamento']);$cancel=$title['status']==='cancelado'||Money::cents($title['valor_liquido'])===0;
+            // An existing remote invoice may still need the normal cancellation for a zeroed installment.
+            if((!$cancel||(!$job['idremoto']&&!$job['identidade_hash']))&&$this->skipScholarship($outbox,$job,$m))return;
             if($cancel){if(!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,'ignorado');return;}$remote=$this->find($job,$client,null);if(!$remote)throw new RuleViolation('Criação anterior sem confirmação. Aguardando localizar a fatura no Educbank para cancelar com segurança.');
                 if(($remote['state']??'')==='Paid')throw new RuleViolation('A fatura foi paga no Educbank. Concilie o pagamento antes de cancelar.');
                 if($this->ignored($job))return;
@@ -161,10 +165,11 @@ final class EducbankIntegration
             if($job['tipo']==='matricula'&&in_array($remote['enrollmentStatus']??'',['Canceled','Evaded'],true))throw new RuleViolation('Matrícula cancelada/evadida no Educbank. Confira antes de alterar.');
             $update=$payload;if($job['tipo']==='matricula')$update=array_intersect_key($payload,array_flip(['student','academicClassName','academicProgram','guardians']));
             else $update=EducbankPayload::invoiceUpdate($payload,$remote);
-            if($this->ignored($job))return;
+            if($this->ignored($job)||$this->skipScholarship($outbox,$job,$m))return;
             $remote=$this->send($client,'PUT',$this->path($job).'/'.$job['idremoto'],$update,$context['rf'],$s['ambiente']);
         }else{
             // Persist before HTTP: a timeout or crash is recovered by GET externalId, never a blind POST.
+            if($this->skipScholarship($outbox,$job,$m))return;
             $identity=EducbankPayload::identity($job['tipo'],$payload);$this->db->update('educbank_fila',(int)$job['idintegracao'],['identidade_hash'=>$identity]);
             if($this->ignored($job))return;
             $remote=$this->send($client,'POST',$this->path($job),$payload,$context['rf'],$s['ambiente']);$this->remember($job,$remote['id']??'');
@@ -172,5 +177,14 @@ final class EducbankIntegration
         if(!empty($remote['errors']))throw new RuleViolation('Educbank criou o registro com pendências. Confira o produto e os dados na plataforma.');
         $url=$remote['url']??null;if(!is_string($url)||!preg_match('~^https://[^\s<>]+$~D',$url))$url=null;
         $this->finish($job,'sincronizado',['hash_sincronizado'=>$hash,'status_remoto'=>$remote['state']??$remote['enrollmentStatus']??null,'url_fatura'=>$url]);
+    }
+
+    private function skipScholarship(EducbankOutbox $outbox,array $job,array $enrollment):bool
+    {
+        $title=$job['tipo']==='fatura'?(int)$job['idlancamento']:null;
+        if(!$outbox->excludedByScholarship($enrollment,$title))return false;
+        $this->db->query('UPDATE '.$this->db->table('educbank_fila')." SET status='ignorado',erro=%s,proxima_tentativa=NULL,versao=versao+1
+            WHERE idintegracao=%d AND geracao=%d",[EducbankOutbox::FULL_SCHOLARSHIP,(int)$job['idintegracao'],(int)$job['geracao']]);
+        return true;
     }
 }

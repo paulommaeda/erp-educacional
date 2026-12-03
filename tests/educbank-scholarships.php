@@ -81,4 +81,60 @@ $scholarshipsB->add($newContract,$selectB($fullB,4,4),sk());$integration->proces
 $titleB=$db->get('lancamentos',(int)$newJobs[1]['idlancamento']);(new EducacionalERP\Application\FinanceService($db,$ops))->pay((int)$titleB['idlancamento'],['valor_pago'=>'100.00','forma_pagamento'=>'pix'],sk());$partialB=$db->get('lancamentos',(int)$titleB['idlancamento']);$keptB=$scholarshipsB->add($newContract,$selectB($tenB,2,2),sk());sc($keptB['parcelas_preservadas']===1&&$db->get('lancamentos',(int)$titleB['idlancamento'])===$partialB,'Benefício novo preserva a parcela integrada com pagamento parcial local');
 $firstIdB=$newJobs[0]['idremoto'];$GLOBALS['sch_remote']['invoice'][$firstIdB]=schPaid($GLOBALS['sch_remote']['invoice'][$firstIdB],10300);$putsB=count(schPuts());$scholarshipsB->add($newContract,$selectB($fullB,1,1),sk());$integration->process(1,20);$blockedB=$db->get('educbank_fila',(int)$newJobs[0]['idintegracao']);sc($blockedB['status']==='erro'&&str_contains($blockedB['erro'],'paga')&&count(schPuts())===$putsB&&$GLOBALS['sch_remote']['invoice'][$firstIdB]['state']==='Paid','Cobrança já paga no Educbank bloqueia cancelamento e solicita conciliação');
 $fixedCatalogB=$catalogB->save(['nome'=>'BOLSA FIXA 350','forma_calculo'=>'valor','valor'=>'350.00'],sk());$fixedDefinitionB=$catalogB->get((int)$fixedCatalogB['idbolsa']);$fixedPersonB=sa('pessoas',['nome'=>'ALUNO BOLSA FIXA','data_nascimento'=>'2015-01-01','email'=>'fixture-fixed-350@example.test']);$fixedStudentB=sa('alunos',['codpessoa'=>$fixedPersonB,'ra'=>'FIXA-350']);$cat->link($fixedStudentB,['codpessoa_responsavel'=>$rf,'parentesco'=>'mae','responsavel_financeiro'=>1],sk());$fixedMB=$flow->batch(['codperiodo'=>$period,'idturma'=>$class,'alunos'=>[$fixedStudentB],'quantidade_parcelas'=>4,'primeiro_vencimento'=>'2028-01-10','bolsas'=>[$selectB($fixedDefinitionB,1,4)]],sk())['items'][0];signS((int)$fixedMB['idcontrato']);$integration->process(1,20);$fixedJobsB=array_values(array_filter(schJobs(),fn($j)=>(int)$j['idmatricula']===(int)$fixedMB['idmatricula']));$fixedRemoteB=$GLOBALS['sch_remote']['invoice'][$fixedJobsB[0]['idremoto']];sc($fixedRemoteB['items'][0]['valueCents']===135300&&$fixedRemoteB['items'][0]['fixedDiscountCents']===35000&&$fixedRemoteB['earlyPaymentDiscounts']===[['days'=>0,'valueCents'=>10300]],'Educbank recebe parcela 1353 com bolsa fixa 350 e pontualidade 103 separadas');$fixedRemoteB=schPaid($fixedRemoteB,10300);$GLOBALS['sch_remote']['invoice'][$fixedJobsB[0]['idremoto']]=$fixedRemoteB;$returns->consume($fixedJobsB[0],$fixedRemoteB);$fixedPaidB=$db->get('lancamentos',(int)$fixedJobsB[0]['idlancamento']);sc($fixedPaidB['valor_liquido']==='1003.00'&&$fixedPaidB['valor_baixa']==='900.00'&&$fixedPaidB['desconto_condicional_aplicado']==='103.00'&&$fixedPaidB['saldo_aberto']==='0.00','Retorno Educbank confirma 900 recebidos na parcela de 1003 com bolsa fixa de 350');
+function schNewStudent(string $ra): int
+{
+    global $cat, $rf;
+    $person=sa('pessoas',['nome'=>'ALUNO '.$ra,'data_nascimento'=>'2015-01-01','email'=>strtolower($ra).'@example.test']);
+    $student=sa('alunos',['codpessoa'=>$person,'ra'=>$ra]);
+    $cat->link($student,['codpessoa_responsavel'=>$rf,'parentesco'=>'mae','responsavel_financeiro'=>1],sk());
+    return $student;
+}
+
+function schEnrollmentJobs(int $enrollment): array
+{
+    global $db;
+    return $db->rows('SELECT * FROM '.$db->table('educbank_fila').' WHERE idmatricula=%d ORDER BY idintegracao',[$enrollment]);
+}
+
+$personalStudent=schNewStudent('INTEGRAL-ALUNO');
+$personalScholarships=new EducacionalERP\Application\StudentScholarships($db);
+$personalScholarships->save($personalStudent,null,['titulo'=>'Bolsa 60%','descricao'=>'Bolsa teste','percentual'=>'60.00','ativo'=>true],sk());
+$remainingGrant=(int)$personalScholarships->save($personalStudent,null,['titulo'=>'Bolsa 40%','descricao'=>'Bolsa teste','percentual'=>'40.00','ativo'=>true],sk())['idbolsa_aluno'];
+$personalEnrollment=$flow->batch(['codperiodo'=>$period,'idturma'=>$class,'alunos'=>[$personalStudent],'quantidade_parcelas'=>2,'primeiro_vencimento'=>'2028-01-10'],sk())['items'][0];
+$personalEnrollmentId=(int)$personalEnrollment['idmatricula'];
+$integration->process(1,20);
+$before=count($GLOBALS['sch_requests']);
+signS((int)$personalEnrollment['idcontrato']);
+$personalJobs=schEnrollmentJobs($personalEnrollmentId);
+sc(count($personalJobs)===3&&!array_filter($personalJobs,fn($job)=>$job['status']!=='ignorado'||!str_contains($job['erro'],'Bolsa integral')),'Bolsas do aluno que somam 100% excluem matrícula e faturas do envio após a assinatura');
+foreach($personalJobs as $job)$integration->retry((int)$job['idintegracao']);
+$integration->process(1,20);
+sc(count($GLOBALS['sch_requests'])===$before,'Reprocessamento de matrícula e faturas integrais não chama o Educbank');
+
+$personalScholarships->save($personalStudent,$remainingGrant,[
+    'titulo'=>'Bolsa 30%','descricao'=>'Bolsa teste','percentual'=>'30.00','ativo'=>true,
+    'versao'=>$db->get('aluno_bolsas',$remainingGrant)['versao'],
+],sk());
+$integration->process(1,20);
+$integration->process(1,20);
+sc(!array_filter(schEnrollmentJobs($personalEnrollmentId),fn($job)=>$job['status']!=='sincronizado'||!$job['idremoto']),'Bolsa reduzida para 90% libera novamente a matrícula e as faturas');
+
+$deferredStudent=schNewStudent('INTEGRAL-REMATRICULA');
+$deferred=$db->atomic(function()use($academic,$deferredStudent,$period,$class,$selectB,$fullB):array{
+    $placement=$academic->placeInside($deferredStudent,$period,$class,sk());
+    return $placement+$academic->createContractInside((int)$placement['idmatricula'],[
+        'quantidade_parcelas'=>2,'primeiro_vencimento'=>'2028-01-10','bolsas'=>[$selectB($fullB,1,2)],
+    ],sk(),true);
+});
+$before=count($GLOBALS['sch_requests']);
+signS((int)$deferred['idcontrato']);
+$integration->process(1,20);
+$integration->process(1,20);
+$deferredJobs=schEnrollmentJobs((int)$deferred['idmatricula']);
+$deferredInvoices=array_filter($deferredJobs,fn($job)=>$job['tipo']==='fatura');
+sc(count($deferredInvoices)===2&&(int)$db->get('contratos',(int)$deferred['idcontrato'])['parcelas_geradas']===1
+    &&!array_filter($deferredInvoices,fn($job)=>$db->get('lancamentos',(int)$job['idlancamento'])['valor_liquido']!=='0.00'),'Rematrícula com bolsa integral no contrato gera parcelas locais zeradas');
+sc(count($deferredJobs)===3&&!array_filter($deferredJobs,fn($job)=>$job['status']!=='ignorado')
+    &&count($GLOBALS['sch_requests'])===$before,'Contrato integral de rematrícula fica fora do Educbank');
+
 echo 'EDUCBANK_SCHOLARSHIPS_OK: '.$checks." verificações\n";

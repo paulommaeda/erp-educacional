@@ -73,6 +73,7 @@ final class StudentScholarships
         $result=['idbolsa_aluno'=>(string)$id,'contratos_atualizados'=>0,'parcelas_alteradas'=>0,'parcelas_preservadas'=>0];
         if(!(int)$grant['ativo']&&empty($before['ativo']))return $result;
 
+        $previousTotal=$total-($fields['ativo']?$percent:0)+(!empty($before['ativo'])?Money::cents($before['percentual']):0);
         $contracts=$this->db->rows('SELECT c.idcontrato,c.numero,c.quantidade_parcelas FROM '.$this->db->table('contratos').' c JOIN '.$this->db->table('matriculas')." m ON m.idmatricula=c.idmatricula WHERE m.idaluno=%d AND c.codcoligada=%d AND c.status='ativo' AND c.excluido_em IS NULL ORDER BY c.idcontrato FOR UPDATE",[$student,Coligadas::current()]);
         $scholarships=new Scholarships($this->db);
         $templates=new ContractTemplates($this->db,new Operations($this->db));
@@ -88,6 +89,7 @@ final class StudentScholarships
             $result['contratos_atualizados']++;
             $result['parcelas_alteradas']+=$counts['parcelas_alteradas'];
             $result['parcelas_preservadas']+=$counts['parcelas_preservadas'];
+            if(($previousTotal>=10000)!==($total>=10000))EducbankOutbox::changed($this->db,'contratos',$cid);
         }
         return $result;
     }
