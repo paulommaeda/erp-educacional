@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.87
+Stable tag: 0.19.88
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,10 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.88 =
+* A lista de alunos abre a ficha pelo nome. O cabeçalho oferece edição de cadastro para alterar o tipo entre Regular e AEE.
+* Alunos AEE recebem um destaque suave na lista e na ficha, com cor definida nas configurações do colégio.
 
 = 0.19.87 =
 * Alinha os botões Matricular aluno e Checklist de matrículas. O checklist mostra um check verde após a confirmação do envio da matrícula ao Educbank.

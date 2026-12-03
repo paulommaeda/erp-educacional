@@ -295,7 +295,7 @@ final class Controller
         $this->route('/usuarios/'.$id.'/acessos','GET',fn()=>MenuPolicy::can('usuarios')&&\EducacionalERP\Infrastructure\WordPress\UserPermissions::can('access_log'),fn($r)=>(new \EducacionalERP\Application\UserService($this->db))->accessLog((int)$r['id'],(int)($r->get_param('page')?:1)));
         $this->route('/usuarios/'.$id,'POST',fn()=>MenuPolicy::can('usuarios'),fn($r)=>(new \EducacionalERP\Application\UserService($this->db))->update((int)$r['id'],$this->payload($r),$this->key($r)));
         $this->route('/usuarios/'.$id.'/convite','POST',fn()=>MenuPolicy::can('usuarios')&&\EducacionalERP\Infrastructure\WordPress\UserPermissions::can('password'),fn($r)=>(new \EducacionalERP\Application\UserService($this->db))->resendInvitation((int)$r['id'],$this->key($r)));
-        $this->route('/secretaria/alunos','GET',$cap('erp_gerenciar_pessoas'),fn($r)=>$this->studentDirectory($r));
+        $this->route('/secretaria/alunos','GET',$cap('erp_gerenciar_pessoas'),fn($r)=>$this->studentDirectory($r,includeType:true));
         $this->route('/secretaria/alunos','POST',$cap('erp_gerenciar_pessoas'),fn($r)=>$this->workflow->createStudent($this->payload($r),$this->key($r)));
         $this->route('/secretaria/alunos/'.$id,'GET',$cap('erp_gerenciar_pessoas'),fn($r)=>$this->studentSheet((int)$r['id']));
         $mail=new \EducacionalERP\Application\GuardianMail($this->db);
@@ -360,7 +360,7 @@ final class Controller
         $payments=$this->db->rows("SELECT b.idbaixa,b.idlancamento,b.data_pagamento,b.valor_pago FROM $b b JOIN $l l ON l.idlancamento=b.idlancamento JOIN $p p ON p.idparcela=l.idparcela JOIN $c c ON c.idcontrato=p.idcontrato JOIN $m m ON m.idmatricula=c.idmatricula WHERE m.idaluno=%d AND l.excluido_em IS NULL AND NOT EXISTS (SELECT 1 FROM $e e WHERE e.idbaixa=b.idbaixa) ORDER BY b.idbaixa DESC",[$student]);
         return ['contratos'=>$contracts,'lancamentos'=>$this->financeView($student),'baixas'=>$payments,'responsaveis'=>$this->guardianView($student)];
     }
-    public function studentDirectory(\WP_REST_Request $r,bool $benefitsOnly=false): array
+    public function studentDirectory(\WP_REST_Request $r,bool $benefitsOnly=false,bool $includeType=false): array
     {
         $a=$this->db->table('alunos'); $p=$this->db->table('pessoas');
         $page=max(1,min(100000,(int)($r->get_param('page')?:1))); $where=''; $args=[];
@@ -369,6 +369,7 @@ final class Controller
         $where.=($where?' AND ':' WHERE ').'a.codcoligada=%d';$args[]=\EducacionalERP\Application\Coligadas::current();
         $count=$this->db->row("SELECT COUNT(*) AS n FROM $a a JOIN $p p ON p.codpessoa=a.codpessoa$where",$args);
         $fields=$benefitsOnly?'a.idaluno,a.ra,p.nome':'a.idaluno,a.codcoligada,a.ra,a.ativo,a.versao,p.nome,p.data_nascimento';
+        if($includeType)$fields.=',a.tipo_aluno';
         if(!$benefitsOnly&&$r->get_param('bolsas_aluno')==='1'&&current_user_can('erp_gerenciar_academico')&&MenuPolicy::can('matriculas')){
             $grants=$this->db->table('aluno_bolsas');
             $fields.=", (SELECT COALESCE(SUM(b.percentual),0) FROM $grants b WHERE b.idaluno=a.idaluno AND b.ativo=1) AS percentual_bolsa_aluno";

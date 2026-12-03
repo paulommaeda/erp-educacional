@@ -1,4 +1,6 @@
-# ERP Educacional - 0.19.87
+# ERP Educacional - 0.19.88
+
+Em **Alunos**, clique no nome para abrir a ficha. No cabeçalho, o administrador pode alterar o tipo entre **Regular** e **AEE** em **Editar cadastro**. A cor suave que destaca a linha e o cabeçalho dos alunos AEE é definida em **Configurações → Colégio e cores → Destaque para alunos AEE**.
 
 Em **Matrículas → Checklist de matrículas**, a coluna **Educbank** mostra um check verde quando o Educbank confirma o envio da matrícula no ambiente configurado para a coligada.
 

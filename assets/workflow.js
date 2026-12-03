@@ -8,6 +8,8 @@
   const url=(page,params={})=>{const u=new URL(EDERP.front?EDERP.portal:EDERP.admin,location.href);u.searchParams.delete('aluno');u.searchParams.delete('aba');u.searchParams.set(EDERP.front?'erp_tela':'page',EDERP.front?page:'ederp-'+page);Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));return u.href;};
   const link=(text,page,params={})=>{const a=h('a',text,'erp-link-button');a.href=url(page,params);return a;};
   const studentName=(name,row)=>window.EDERPRecordLinks?.student(row.idaluno,name)??name;
+  const isAee=row=>String(row.tipo_aluno??'').trim().toUpperCase()==='AEE';
+  const studentTypes=[['REGULAR','Regular'],['AEE','AEE']];
   function backLink(label,page,params={}){const a=link('←',page,params);a.className='erp-back-arrow';a.setAttribute('aria-label',label);a.title=label;return a;}
   const params=new URLSearchParams(location.search),studentId=root.hasAttribute('data-erp-contracts')?null:params.get('aluno');
   const date=s=>s?s.slice(0,10).split('-').reverse().join('/'):'—';
@@ -52,10 +54,36 @@
   function personForm(container,done,person=null){const f=h('form',undefined,'ederp-form');personFields(f,person||{});const login=input('user_login','Escolha um nome de usuário disponível','text','',false);login.node.hidden=true;f.append(login.node);if(person){f.append(select('ativo','Situação',[['1','Ativa'],['0','Inativa']],String(person.ativo)).node);f.append(h('p','Editar o nascimento não altera a senha já criada.'));}else f.append(h('p','A conta será criada com login nome.sobrenome e senha aleatória. O convite só será enviado quando você selecionar a conta na tela Usuários e acessos.'));container.append(f);bind(f,person?'pessoas/'+person.codpessoa:'cadastros/pessoas',()=>({...dataOf(f),...(person?{versao:person.versao}:{})}),r=>done(r,dataOf(f)),person?'Salvar dados':'Cadastrar pessoa');}
   const roleLabel=r=>({erp_professor:'Professor',erp_pessoa:'Pessoa',erp_aluno:'Aluno',erp_responsavel_academico:'Responsável acadêmico',erp_responsavel_financeiro:'Responsável financeiro',administrator:'Administrador'}[r]||r);
   function steps(active){const ol=h('ol',undefined,'erp-steps');['Cadastro','Responsáveis','Período letivo','Turma'].forEach((t,i)=>{const li=h('li',`${i+1}. ${t}`,i===active?'current':i<active?'done':'');if(i===active)li.setAttribute('aria-current','step');ol.append(li);});return ol;}
-  function table(rows,cols,actions){const wrap=h('div',undefined,'ederp-table-wrap');if(!rows.length){wrap.append(h('p','Nenhum registro cadastrado.'));return wrap;}const t=h('table',undefined,'journey-cards'),thead=h('thead'),tr=h('tr');cols.forEach(([k,l])=>tr.append(h('th',l)));if(actions)tr.append(h('th','Ações'));thead.append(tr);t.append(thead);const body=h('tbody');rows.forEach(row=>{const tr=h('tr');cols.forEach(([k,l,format])=>{const value=format?format(row[k],row):row[k]??'—',cell=h('td');if(value instanceof Node)cell.append(value);else cell.textContent=value;cell.dataset.label=l;if(!(value instanceof Node)&&k==='status'&&window.EDERPFinancialStatus?.labels[row[k]])cell.replaceChildren(row.educbank&&window.EDERPFinancialStatus.indicators?window.EDERPFinancialStatus.indicators(row):window.EDERPFinancialStatus.badge(row[k]));tr.append(cell);});if(actions){const td=h('td');td.dataset.label='Ações';actions(row).forEach(x=>td.append(x));tr.append(td);}body.append(tr);});t.append(body);wrap.append(t);return wrap;}
-  function directory(container,endpoint,cols,actions){let page=1;const tools=h('form',undefined,'ederp-tools'),q=input('search',endpoint.includes('alunos')?'Pesquisar por nome ou RA':'Pesquisar por nome ou descrição','search','',false),b=h('button','Pesquisar');b.type='submit';tools.append(q.node,b);const results=h('div'),nav=h('div',undefined,'ederp-tools'),info=h('span'),prev=button('Anterior',()=>{page--;load();},true),next=button('Próxima',()=>{page++;load();},true);nav.append(prev,info,next);container.append(tools,results,nav);
+  function table(rows,cols,actions,rowClass){
+    const wrap=h('div',undefined,'ederp-table-wrap');
+    if(!rows.length){wrap.append(h('p','Nenhum registro cadastrado.'));return wrap;}
+    const t=h('table',undefined,'journey-cards'),thead=h('thead'),heading=h('tr'),body=h('tbody');
+    cols.forEach(([,label])=>heading.append(h('th',label)));
+    if(actions)heading.append(h('th','Ações'));
+    thead.append(heading);t.append(thead,body);wrap.append(t);
+    for(const row of rows){
+      const tr=h('tr',undefined,rowClass?.(row));
+      for(const [name,label,format] of cols){
+        const value=format?format(row[name],row):row[name]??'—',cell=h('td');
+        if(value instanceof Node)cell.append(value);else cell.textContent=value;
+        cell.dataset.label=label;
+        if(!(value instanceof Node)&&name==='status'&&window.EDERPFinancialStatus?.labels[row[name]]){
+          const status=window.EDERPFinancialStatus;
+          cell.replaceChildren(row.educbank&&status.indicators?status.indicators(row):status.badge(row[name]));
+        }
+        tr.append(cell);
+      }
+      if(actions){const td=h('td');td.dataset.label='Ações';td.append(...actions(row));tr.append(td);}
+      body.append(tr);
+    }
+    return wrap;
+  }
+  function directory(container,endpoint,cols,actions,rowClass){let page=1;const tools=h('form',undefined,'ederp-tools'),q=input('search',endpoint.includes('alunos')?'Pesquisar por nome ou RA':'Pesquisar por nome ou descrição','search','',false),b=h('button','Pesquisar');b.type='submit';tools.append(q.node,b);const results=h('div'),nav=h('div',undefined,'ederp-tools'),info=h('span'),prev=button('Anterior',()=>{page--;load();},true),next=button('Próxima',()=>{page++;load();},true);nav.append(prev,info,next);container.append(tools,results,nav);
     let course=null,request=0;if(endpoint==='cadastros/turmas'){course=picker('filtro_curso','Filtrar por curso','cursos');course.input.required=false;tools.prepend(course.node);course.input.addEventListener('change',()=>{page=1;load();});tools.append(button('Todos os cursos',()=>{course.set('','Selecione...');page=1;load();},true));}
-    async function load(){const turn=++request;results.replaceChildren(message('Carregando...'));try{const d=await api(endpoint+'?page='+page+'&search='+encodeURIComponent(q.input.value)+'&codperiodo='+encodeURIComponent(EDERP.period||'todos')+(course?'&idcurso='+encodeURIComponent(course.input.value):''));if(turn!==request)return;results.replaceChildren(table(d.items,cols,row=>{const buttons=actions?actions(row):[];const type=endpoint.startsWith('cadastros/')?endpoint.split('/')[1]:(endpoint==='secretaria/alunos'?'alunos':null);if(caps.admin&&type)buttons.push(removeButton(type,row,load));return buttons;}));info.textContent=`Página ${page} · ${d.total} registros`;prev.disabled=page===1;next.disabled=page*20>=d.total;}catch(e){if(turn===request)results.replaceChildren(message(e.message,true));}}
+    const type=endpoint.startsWith('cadastros/')?endpoint.split('/')[1]:(endpoint==='secretaria/alunos'?'alunos':null);
+    const canDelete=!!(caps.admin&&type);
+    const rowActions=canDelete?row=>[...(actions?.(row)||[]),removeButton(type,row,load)]:actions;
+    async function load(){const turn=++request;results.replaceChildren(message('Carregando...'));try{const d=await api(endpoint+'?page='+page+'&search='+encodeURIComponent(q.input.value)+'&codperiodo='+encodeURIComponent(EDERP.period||'todos')+(course?'&idcurso='+encodeURIComponent(course.input.value):''));if(turn!==request)return;results.replaceChildren(table(d.items,cols,rowActions,rowClass));info.textContent=`Página ${page} · ${d.total} registros`;prev.disabled=page===1;next.disabled=page*20>=d.total;}catch(e){if(turn===request)results.replaceChildren(message(e.message,true));}}
     tools.addEventListener('submit',e=>{e.preventDefault();page=1;load();});load();return load;
   }
   function personModal(person,done){
@@ -99,10 +127,25 @@
     window.EDERPBack?.place(root.firstChild);
   }
   async function newStudent(){root.querySelector('[data-new-student]')?.remove();const c=card('Selecionar pessoa','Selecione uma pessoa já cadastrada. O RA será o código dessa pessoa. O usuário receberá também o perfil Aluno.');c.dataset.newStudent='1';root.append(c);
-    const f=h('form',undefined,'ederp-form'),reuse=picker('codpessoa','Pessoa','pessoas',{},params.get('pessoa')?{id:params.get('pessoa'),label:params.get('nome')||'Pessoa selecionada'}:null);f.append(reuse.node,select('tipo_aluno','Tipo de aluno',[['REGULAR','REGULAR'],['AEE','AEE']],'REGULAR').node);c.append(f);
+    const f=h('form',undefined,'ederp-form'),reuse=picker('codpessoa','Pessoa','pessoas',{},params.get('pessoa')?{id:params.get('pessoa'),label:params.get('nome')||'Pessoa selecionada'}:null);f.append(reuse.node,select('tipo_aluno','Tipo de aluno',studentTypes,'REGULAR').node);c.append(f);
     f.dataset.modalAuto='1';f.dataset.modalTitle='Cadastrar aluno';bind(f,'secretaria/alunos',()=>({codpessoa:reuse.value(),tipo_aluno:f.querySelector('[name=tipo_aluno]').value}),r=>{location.href=url('alunos',{aluno:r.idaluno,aba:'responsaveis'});},'Salvar e abrir ficha');
   }
-  async function students(){if(studentId)return sheet();root.replaceChildren(h('div',undefined,'erp-page-heading'));const head=root.firstChild;head.append(h('h1','Alunos'),button('Cadastrar aluno',()=>newStudent()));root.append(h('p','Abra a ficha para organizar responsáveis, período letivo e turma.'));directory(root,'secretaria/alunos',[['nome','Aluno',studentName],['ra','RA'],['data_nascimento','Nascimento',date]],row=>[link('Abrir ficha','alunos',{aluno:row.idaluno})]);if(params.get('novo'))await newStudent();}
+  async function students(){
+    if(studentId)return sheet();
+    const head=h('div',undefined,'erp-page-heading');
+    head.append(h('h1','Alunos'),button('Cadastrar aluno',()=>newStudent()));
+    root.replaceChildren(head);
+    const name=(value,row)=>{
+      const label=studentName(value,row);
+      if(!isAee(row))return label;
+      const marked=h('span',undefined,'erp-student-list-name');
+      marked.append(label,h('span','AEE','erp-student-type-badge'));
+      return marked;
+    };
+    directory(root,'secretaria/alunos',[['nome','Aluno',name],['ra','RA'],['data_nascimento','Nascimento',date]],
+      undefined,row=>isAee(row)?'erp-student-aee':'');
+    if(params.get('novo'))await newStudent();
+  }
   function recordGrid(rows,standalone=true){
     const list=h('dl',undefined,standalone?'erp-record-grid erp-record-panel':'erp-record-grid');
     for(const [label,value,type,wide] of rows){
@@ -171,10 +214,28 @@
     if(!out.children.length)out.append(message('Seu perfil não tem acesso aos dados desta ficha.'));
   }
   async function sheet(){const d=await api('secretaria/alunos/'+studentId),p=d.pessoa,a=d.aluno;root.replaceChildren(backLink('Voltar aos alunos','alunos'));window.EDERPBack?.place(root.firstChild);
-    const head=h('header',undefined,'erp-student-header'),avatar=h('div',p.nome.split(' ').map(x=>x[0]).slice(0,2).join(''),'erp-avatar'),title=h('div');title.append(h('h1',p.nome),h('p','RA '+a.ra+' · '+(a.tipo_aluno?.toUpperCase()||'REGULAR')+(p.data_nascimento&&(d.dados_pessoais_permitidos??(caps.admin||!!EDERP.studentSections?.dados_pessoais))?' · Nascimento '+date(p.data_nascimento):'')));if(p.foto_url){const img=h('img');img.src=p.foto_url;img.alt=p.nome;img.width=64;img.height=64;avatar.replaceChildren(img);}head.append(avatar,title);if(caps.academic)head.append(link('Matrícula / período','matriculas',{aluno:a.idaluno}));root.append(head);
+    const type=isAee(a)?'AEE':'REGULAR';
+    const head=h('header',undefined,'erp-student-header'),avatar=h('div',p.nome.split(' ').map(x=>x[0]).slice(0,2).join(''),'erp-avatar'),title=h('div');
+    head.classList.toggle('erp-student-aee',type==='AEE');
+    const showBirth=p.data_nascimento&&(d.dados_pessoais_permitidos??(caps.admin||!!EDERP.studentSections?.dados_pessoais));
+    title.append(h('h1',p.nome),h('p','RA '+a.ra+' · '+type+(showBirth?' · Nascimento '+date(p.data_nascimento):'')));
+    if(p.foto_url){const img=h('img');img.src=p.foto_url;img.alt=p.nome;img.width=64;img.height=64;avatar.replaceChildren(img);}
+    head.append(avatar,title);root.append(head);
+    if(caps.admin||caps.academic){
+      const actions=h('div',undefined,'erp-student-header-actions');head.append(actions);
+      if(caps.academic)actions.append(link('Matrícula / período','matriculas',{aluno:a.idaluno}));
+      if(caps.admin){
+        const f=h('form',undefined,'ederp-form');
+        f.append(input('ra','RA','text',a.ra).node,select('tipo_aluno','Tipo de aluno',studentTypes,type).node,
+          select('ativo','Situação',[['1','Ativo'],['0','Inativo']],String(a.ativo)).node);
+        f.dataset.modalTitle='Editar cadastro do aluno';f.dataset.modalLabel='Editar cadastro';
+        actions.append(f);
+        bind(f,'cadastros/alunos/'+a.idaluno,()=>({...dataOf(f),versao:a.versao}),()=>sheet(),'Salvar cadastro');
+      }
+    }
     const tabs=h('nav',undefined,'erp-tabs'),out=h('div');root.append(tabs,out);let active=new URLSearchParams(location.search).get('aba')||'dados';const items=[['dados','Dados do aluno'],['responsaveis','Pais e responsáveis']];if(caps.academic)items.push(['matriculas','Matrículas e turmas']);if(caps.finance)items.push(['financeiro','Financeiro']);if(caps.admin||caps.discounts)items.push(['bolsas_aluno','Bolsas do aluno']);items.push(['historico_anterior','Histórico escolar anterior']);if(caps.documents)items.push(['documentos','Documentos']);if(caps.pickups)items.push(['retiradas','Autorizações de retirada']);for(const group of EDERP.fieldGroups||[])if(Number(group.ativo)&&(EDERP.additionalFields||[]).some(x=>Number(x.ativo)&&!x.secao_protegida&&Number(x.exibir_aluno??1)&&String(x.idgrupo)===String(group.idgrupo)))items.push(['grupo_'+group.idgrupo,group.nome]);
     async function render(tab){active=tab;tabs.querySelectorAll('button[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-pressed',String(b.dataset.tab===tab));});const u=new URL(location.href);u.searchParams.set('aba',tab);history.replaceState({},'',u);out.replaceChildren();
-      if(tab==='dados'){studentPersonal(out,d);if(caps.admin){const edit=card('Cadastro do aluno'),f=h('form',undefined,'ederp-form');f.append(input('ra','RA','text',a.ra).node,select('tipo_aluno','Tipo de aluno',[['REGULAR','REGULAR'],['AEE','AEE']],a.tipo_aluno?.toUpperCase()||'REGULAR').node,select('ativo','Situação',[['1','Ativo'],['0','Inativo']],String(a.ativo)).node);f.dataset.modalTitle='Editar cadastro do aluno';edit.append(f);out.append(edit);bind(f,'cadastros/alunos/'+a.idaluno,()=>({...dataOf(f),versao:a.versao}),()=>sheet());}}
+      if(tab==='dados')studentPersonal(out,d);
       else if(tab.startsWith('grupo_')){const group=(EDERP.fieldGroups||[]).find(g=>'grupo_'+g.idgrupo===tab&&Number(g.ativo));if(!group)throw Error('Grupo indisponível.');const c=card(group.nome);out.append(c);const defs=(EDERP.additionalFields||[]).filter(x=>Number(x.ativo)&&!x.secao_protegida&&Number(x.exibir_aluno??1)&&String(x.idgrupo)===String(group.idgrupo));const rows=extraRecords(defs,p.campos_adicionais||{});if(rows.length)c.append(recordGrid(rows));if(caps.admin){const f=h('form',undefined,'ederp-form erp-person-fields');window.EDERPFields.extras(f,p,true,group.idgrupo);f.dataset.modalTitle='Editar '+group.nome;c.append(f);bind(f,'pessoas/'+p.codpessoa,()=>({...dataOf(f),versao:p.versao}),()=>sheet());}}
       else if(tab==='historico_anterior'){try{await window.EDERPHistory.student(out,a.idaluno,caps.admin);}catch(e){out.append(message(e.message,true));}}
       else if(tab==='retiradas')await window.EDERPAdmissions.pickups(out,a.idaluno);
@@ -395,7 +456,17 @@
       if(dialog?.open){dialog.dataset.media='open';dialog.close();frame.on('close',()=>{if(dialog.isConnected)dialog.showModal();delete dialog.dataset.media;});}frame.open();
     },true),button('Remover logo',()=>{logo.input.value='0';preview.hidden=true;},true));
     const palette=h('fieldset');palette.append(h('legend','Cores do portal'));for(const [name,label]of Object.entries(data.colors))palette.append(input(name,label,'color',data.data[name]).node);f.append(palette);
-    const swatch=h('section',undefined,'ederp-card');swatch.append(h('h3','Prévia das cores'),h('p','Identidade da sua escola'),h('span','Botão de exemplo'));const paint=()=>{swatch.style.background=f.querySelector('[name=cor_superficie]').value;swatch.style.color=f.querySelector('[name=cor_texto]').value;swatch.style.borderColor=f.querySelector('[name=cor_destaque]').value;const b=swatch.querySelector('span');b.style.cssText='display:inline-block;padding:12px;border-radius:10px';b.style.background=f.querySelector('[name=cor_primaria]').value;};palette.addEventListener('input',paint);paint();f.append(swatch);
+    const swatch=h('section',undefined,'ederp-card'),exampleButton=h('span','Botão de exemplo');
+    const previewRow=h('div'),aeePreview=h('p','Aluno AEE','erp-student-aee-preview');previewRow.append(aeePreview);
+    swatch.append(h('h3','Prévia das cores'),h('p','Identidade da sua escola'),exampleButton,previewRow);
+    exampleButton.style.cssText='display:inline-block;padding:12px;border-radius:10px';
+    const paint=()=>{
+      const color=name=>f.querySelector('[name='+name+']')?.value||'';
+      swatch.style.background=color('cor_superficie');swatch.style.color=color('cor_texto');swatch.style.borderColor=color('cor_destaque');
+      exampleButton.style.background=color('cor_primaria');
+      aeePreview.style.setProperty('--erp-aee-color',color('cor_aee'));aeePreview.style.setProperty('--j-surface',color('cor_superficie'));
+    };
+    palette.addEventListener('input',paint);paint();f.append(swatch);
     const loginSettings=h('fieldset');loginSettings.append(h('legend','Tela de login'),h('p','Apresentação do colégio e formulário de acesso. A logo é a mesma selecionada acima.'));
     const source=select('login_cores','Cores do login',[['colegio','Usar as cores do colégio'],['personalizadas','Personalizar somente o login']],data.data.login_cores||'colegio'),mode=select('login_tipo','Fundo da apresentação',[['solida','Cor sólida'],['degrade','Degradê'],['imagem','Imagem']],data.data.login_tipo);
     loginSettings.append(source.node,mode.node);
