@@ -1,4 +1,6 @@
-# ERP Educacional - 0.19.82
+# ERP Educacional - 0.19.83
+
+Em **Contratos → Contratos dos alunos**, a coluna **Envio para assinatura** apresenta o estado da revisão mais recente. Em **Ações → Enviar lembrete**, escolha e-mail ou WhatsApp para encaminhar o convite vigente ao responsável financeiro. O mesmo botão fica na seção **Assinatura eletrônica** do contrato. O WhatsApp usa a configuração NX Systems da coligada. Os lembretes preservam a mesma revisão e o mesmo link de assinatura.
 
 Em **Estrutura acadêmica → Grades curriculares → Grades das turmas**, use **Faixas de aula por curso e turno** para cadastrar as aulas numeradas e seus intervalos. Cada turma herda as faixas do seu curso e turno em qualquer período letivo. No **Horário da turma**, selecione a disciplina em cada dia e aula. A atualização copia as faixas anteriores para os turnos já vinculados às turmas do curso. Se o curso ainda estiver sem turmas, as faixas anteriores ficam disponíveis como referência.
 

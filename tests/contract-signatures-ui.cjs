@@ -17,6 +17,10 @@ function click(root, label) {
         if (!route.includes('assinatura')) {
             const response = await original(raw, options);
             if (signed && route === 'contratos/1' && !body) return {ok:true,json:async()=>({...await response.json(),assinado_em:'2026-11-20 12:00:00',assinado_por_nome:'RESPONSÁVEL TESTE'})};
+            if (route==='contratos' && !body) return {ok:true,json:async()=>{
+                const data=await response.json();
+                return {...data,items:data.items.map(c=>({...c,envio_assinatura:rows[0]??null}))};
+            }};
             return response;
         }
         calls.push({route,body,headers:options.headers});
@@ -28,10 +32,12 @@ function click(root, label) {
             if(body)settings.enviar_apos_documentos=body.enviar_apos_documentos;
             result = settings;
         }
-        else {
+        else if (route.endsWith('/lembrete')) {
+            result={situacao:'enviado',mensagem:'Lembrete encaminhado.'};
+        }else {
             if (route.endsWith('/enviar')) rows = [row];
             if (route.endsWith('/consultar')) {signed = true;rows = [{...row,situacao:'signed',assinado_em:'2026-11-20 12:00:00',vinculado:1}];}
-            result = {configurado:true,items:rows};
+            result = {configurado:true,whatsapp_disponivel:true,items:rows};
         }
         return {ok:true,json:async()=>result};
     };
@@ -69,12 +75,23 @@ function click(root, label) {
     click(x.d,'Ver contrato');await wait();
     dialog = x.d.querySelector('dialog');
     assert.match(dialog.textContent,/familia@example.test/);
+    assert.match(x.d.querySelector('tbody [data-label="Envio para assinatura"]').textContent,/Não enviado/);
     click(dialog,'Enviar PDF para assinatura');await wait();
     const issue = calls.find(c=>c.route.endsWith('/enviar'));
     assert.ok(issue.headers['Idempotency-Key']);
     assert.equal(issue.body.versao,'4');
     assert.match(dialog.textContent,/Convite solicitado/);
+    assert.match(x.d.querySelector('tbody [data-label="Envio para assinatura"]').textContent,/Enviado para assinatura/);
     assert.equal([...dialog.querySelectorAll('button')].some(b=>b.textContent==='Enviar PDF para assinatura'),false);
+    click(dialog,'Enviar lembrete');await wait();
+    const reminder=[...x.d.querySelectorAll('dialog')].at(-1);
+    click(reminder,'Enviar por e-mail');await wait();
+    click(reminder,'Enviar por WhatsApp');await wait();
+    assert.match(reminder.textContent,/Lembrete encaminhado/);
+    const requests=calls.filter(c=>c.route.endsWith('/4/lembrete'));
+    assert.deepEqual(requests.map(c=>c.body.canal),['email','whatsapp']);
+    assert.notEqual(requests[0].headers['Idempotency-Key'],requests[1].headers['Idempotency-Key']);
+    reminder.close();
     click(dialog,'Consultar situação');await wait();await wait();
     assert.match(x.d.querySelector('dialog').textContent,/Baixar PDF assinado/);
     assert.equal(x.d.querySelector('dialog [name=assinado]').checked,true);

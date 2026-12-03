@@ -72,6 +72,7 @@
   listPanel.append(list,pagination);
   const signatureLabels={preparado:'Envio a confirmar',draft:'Rascunho',sent:'Convite solicitado',viewed:'Visualizado',signed:'Assinado',cancelled:'Cancelado',expired:'Expirado',rejeitado:'Envio recusado'};
   const pendingSignature=new Set(['preparado','draft','sent','viewed']);
+  const canRemind=(c,envio)=>c.status==='ativo'&&!c.assinado_em&&['sent','viewed'].includes(envio?.situacao);
   const canSend=c=>c.status==='ativo'&&!c.assinado_em&&!['draft','sent','viewed'].includes(c.envio_assinatura?.situacao);
   const canCheck=c=>!!c.envio_assinatura&&c.envio_assinatura.situacao!=='rejeitado';
   const selectable=c=>canSend(c)||canCheck(c);
@@ -128,7 +129,7 @@
 
   function contractTable(){
     const table=h('table',undefined,'erp-contract-table'),head=h('thead'),tr=h('tr');
-    const columns=canContracts?['Contrato e aluno','Período e turma','Condições','Situação','Assinado','Ações']:
+    const columns=canContracts?['Contrato e aluno','Período e turma','Condições','Situação','Envio para assinatura','Assinado','Ações']:
       ['Contrato e aluno','Período e turma','Condições','Venc.','Pontualidade','Descontos incondicionais','Assinado'];
     for(const title of columns){
       const heading=h('th',title,title==='Assinado'?'erp-contract-signed':'');
@@ -151,7 +152,15 @@
       terms.dataset.label='Condições';terms.append(h('strong',money(c.valor_liquido_total)),h('small',c.quantidade_parcelas+' parcelas · '+date(c.primeiro_vencimento)));
       state.dataset.label='Situação';state.append(h('span',c.status==='cancelado'?'Cancelado':Number(c.parcelas_geradas)?'Parcelas geradas':'Aguardando parcelas','erp-contract-badge'));
       const envio=c.envio_assinatura;
-      if(envio&&envio.situacao!=='signed')state.append(h('small',signatureLabels[envio.situacao]));
+      const dispatch=h('td');dispatch.dataset.label='Envio para assinatura';
+      const dispatchLabels={...signatureLabels,sent:'Enviado para assinatura',viewed:'Visualizado pelo responsável',
+        signed:Number(envio?.vinculado)?'Assinado eletronicamente':'Revisão anterior assinada'};
+      const currentStatus=envio?.situacao;
+      const sent=['sent','viewed','signed'].includes(currentStatus);
+      const badge=h('span',dispatchLabels[currentStatus]||'Não enviado','erp-contract-badge erp-contract-dispatch');
+      if(sent)badge.classList.add('sent');
+      if(currentStatus==='sent')badge.title='Convite encaminhado ao serviço de assinatura.';
+      dispatch.append(badge);
 
       signed.dataset.label='Assinado';
       const signatureCheck=h('div',undefined,'erp-contract-signature-check'),check=h('input');
@@ -164,6 +173,7 @@
       const actionsForContract=[];
       if(canContracts){
         actionsForContract.push(button('Ver contrato',()=>openContract(c.idcontrato)));
+        if(canRemind(c,envio))actionsForContract.push(button('Enviar lembrete',()=>openReminder(c)));
         if(c.status==='ativo')actionsForContract.push(button('Editar',()=>editContract(c.idcontrato)));
         if(c.status==='ativo')actionsForContract.push(button('Regerar ou trocar plano',()=>openRepricing(c)));
         if(canChangeCompetence(c))actionsForContract.push(button('Ajustar competência',()=>openCompetence(c)));
@@ -171,7 +181,7 @@
       }
       if(canContracts&&canDiscounts&&c.status==='ativo')actionsForContract.push(button('Bolsas e descontos',()=>window.EDERPContractDiscounts.open(c.idaluno,c.idcontrato,load).catch(e=>{notice.textContent=e.message;})));
       if(actionsForContract.length)actions.append(window.EDERPActionMenu.create(actionsForContract,root,'Ações do contrato '+c.numero));
-      if(canContracts)row.append(who,school,terms,state,signed,actions);
+      if(canContracts)row.append(who,school,terms,state,dispatch,signed,actions);
       else{
         const due=h('td',c.dia_vencimento??'—'),punctuality=h('td'),discounts=h('td');
         due.dataset.label='Venc.';
@@ -482,6 +492,44 @@
     }
     loadApproved();
   }
+  async function openReminder(c){
+    const m=modal('Lembrete de assinatura · '+c.numero),base='contratos/'+c.idcontrato+'/assinatura';
+    m.status.textContent='Conferindo o convite...';
+    try{
+      const data=await api(base),latest=data.items?.[0];
+      if(!m.dialog.isConnected)return;
+      if(!canRemind(c,latest)){m.status.textContent='O contrato não tem um convite aguardando assinatura.';return;}
+      m.status.textContent='';
+      const actions=h('div',undefined,'erp-contract-toolbar'),choices=new Map(),completed=new Set(),keys=new Map();
+      const path=base+'/'+latest.idenvio+'/lembrete';
+      m.content.append(h('p','Envie o link vigente ao responsável financeiro deste contrato.'),actions);
+      for(const [channel,label] of [['email','Enviar por e-mail'],['whatsapp','Enviar por WhatsApp']]){
+        if(channel==='whatsapp'&&!data.whatsapp_disponivel){
+          m.content.append(h('p','WhatsApp indisponível. Ative a integração desta coligada para usar este canal.'));
+          continue;
+        }
+        const send=button(label,async()=>{
+          if(m.dialog.dataset.busy==='1'||completed.has(channel))return;
+          m.dialog.dataset.busy='1';m.close.disabled=true;
+          choices.forEach(b=>b.disabled=true);
+          m.status.textContent='Enviando lembrete...';
+          try{
+            if(!keys.has(channel))keys.set(channel,uuid());
+            const result=await api(path,{canal:channel},keys.get(channel));
+            m.status.textContent=result.mensagem;
+            if(result.situacao==='falha')keys.delete(channel);
+            else completed.add(channel);
+          }catch(error){m.status.textContent=error.message;}
+          finally{
+            m.dialog.dataset.busy='0';m.close.disabled=false;
+            choices.forEach((b,value)=>b.disabled=completed.has(value));
+          }
+        });
+        choices.set(channel,send);actions.append(send);
+      }
+    }catch(error){m.status.textContent=error.message;}
+  }
+
   async function signaturePanel(c,m){
     const section=h('section',undefined,'erp-contract-signature'),title=h('h3','Assinatura eletrônica'),body=h('div'),feedbackNode=feedback();
     section.append(title,body,feedbackNode);m.content.append(section);
@@ -497,6 +545,7 @@
     async function refresh(data){
       if(data.items.some(r=>r.situacao==='signed'&&Number(r.vinculado))&&!c.assinado_em){m.dialog.close();await load();await openContract(c.idcontrato);return;}
       paint(data);
+      await load();
     }
     function paint(data){
       body.replaceChildren();
@@ -517,8 +566,11 @@
         if(whatsappLabels[row.whatsapp_situacao])item.append(h('p','WhatsApp · '+whatsappLabels[row.whatsapp_situacao]));
         if(row.uuid)item.append(h('p','Protocolo '+row.uuid));
         if(pendingSignature.has(row.situacao)){
-          item.append(button('Consultar situação',()=>run(async()=>refresh(await api(ref+'/consultar',{})))));
-          item.append(button('Cancelar solicitação',()=>{if(window.confirm('Cancelar o envio desta revisão para assinatura?'))run(async()=>refresh(await api(ref+'/cancelar',{})));},'erp-secondary'));
+          const actions=h('div',undefined,'erp-contract-toolbar');
+          actions.append(button('Consultar situação',()=>run(async()=>refresh(await api(ref+'/consultar',{})))));
+          if(row===latest&&canRemind(c,row))actions.append(button('Enviar lembrete',()=>openReminder(c),'erp-secondary'));
+          actions.append(button('Cancelar solicitação',()=>{if(window.confirm('Cancelar o envio desta revisão para assinatura?'))run(async()=>refresh(await api(ref+'/cancelar',{})));},'erp-secondary'));
+          item.append(actions);
         }
         if(row.situacao==='signed'){
           item.append(h('p','Assinatura em '+new Date(row.assinado_em.replace(' ','T')+'Z').toLocaleString('pt-BR')+'.'));

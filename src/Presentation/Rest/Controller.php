@@ -59,6 +59,7 @@ final class Controller
         $this->route($sigPath.'/enviar','POST',$manageSignatures,fn($r)=>$signatures->send((int)$r['id'],$this->payload($r),$this->key($r)));
         $envio=$sigPath.'/(?P<envio>[1-9][0-9]{0,17})';
         foreach(['consultar','cancelar'] as $action)$this->route($envio.'/'.$action,'POST',$manageSignatures,fn($r)=>$signatures->action((int)$r['id'],(int)$r['envio'],$action));
+        $this->route($envio.'/lembrete','POST',$manageSignatures,fn($r)=>$signatures->remind((int)$r['id'],(int)$r['envio'],$this->payload($r),$this->key($r)));
         $this->route($envio.'/pdf','GET',$manageSignatures,fn($r)=>$signatures->pdf((int)$r['id'],(int)$r['envio']));
         $this->route('/contratos','GET',fn()=>Access::canReadContracts(),fn($r)=>$contracts->listing($r->get_query_params()));
         $this->route('/contratos/'.$id.'/resumo','GET',fn()=>Access::canReadContracts(),fn($r)=>$contracts->financialSummary((int)$r['id']));
