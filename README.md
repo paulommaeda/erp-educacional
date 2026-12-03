@@ -1,4 +1,6 @@
-# ERP Educacional - 0.19.86
+# ERP Educacional - 0.19.87
+
+Em **Matrículas → Checklist de matrículas**, a coluna **Educbank** mostra um check verde quando o Educbank confirma o envio da matrícula no ambiente configurado para a coligada.
 
 O Educbank recebe a matrícula após a assinatura do contrato e, depois de confirmá-la, recebe as parcelas. Alunos com bolsa integral ficam fora do envio. Consulte **Configurações → Educbank** para acompanhar a fila.
 
