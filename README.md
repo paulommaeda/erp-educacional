@@ -1,4 +1,6 @@
-# ERP Educacional - 0.19.85
+# ERP Educacional - 0.19.86
+
+O Educbank recebe a matrícula após a assinatura do contrato e, depois de confirmá-la, recebe as parcelas. Alunos com bolsa integral ficam fora do envio. Consulte **Configurações → Educbank** para acompanhar a fila.
 
 Nas telas de gestão, clique no nome do aluno para abrir a ficha quando o perfil tiver acesso. Na aba **Pais e responsáveis**, o nome de cada responsável abre seu cadastro em **Pessoas**. Na **Fila do Microsoft 365**, é possível corrigir um endereço institucional na ficha e reprocessar a criação de uma conta cujo endereço ainda esteja pendente de definição.
 

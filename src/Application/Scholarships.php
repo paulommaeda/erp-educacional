@@ -160,6 +160,12 @@ final class Scholarships
         if($parcels)foreach($parcels as $p){$totals['valor_original_total']+=Money::cents($p['valor_original']);$totals['desconto_incondicional_total']+=Money::cents($p['desconto_incondicional']);$totals['valor_liquido_total']+=Money::cents($p['valor_liquido']);}
         elseif($c['mensalidade_base_total']!==null)foreach($this->plannedInstallments($c,true) as $p)foreach($totals as $field=>$_)$totals[$field]+=Money::cents($p[str_replace('_total','',$field)]);
         else return;
-        $values=array_map(fn($amount)=>Money::format($amount),$totals);$changed=false;foreach($values as $field=>$value)if($c[$field]!==$value)$changed=true;if($changed)EducbankOutbox::without(fn()=>$this->db->update('contratos',$id,$values));
+        $values=array_map(fn($amount)=>Money::format($amount),$totals);$changed=false;foreach($values as $field=>$value)if($c[$field]!==$value)$changed=true;
+        if($changed){
+            EducbankOutbox::without(fn()=>$this->db->update('contratos',$id,$values));
+            $wasCovered=Money::cents($c['valor_liquido_total'])===0&&Money::cents($c['desconto_incondicional_total'])>0;
+            $nowCovered=$totals['valor_liquido_total']===0&&$totals['desconto_incondicional_total']>0;
+            if($wasCovered!==$nowCovered)EducbankOutbox::changed($this->db,'contratos',$id);
+        }
     }
 }

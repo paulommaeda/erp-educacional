@@ -7,7 +7,10 @@ use EducacionalERP\Infrastructure\Educbank\Settings;
 final class EducbankOutbox
 {
     public const WAITING_SIGNATURE='espera_assinatura';
-    private const SIGNED_CONTRACT="c.status='ativo' AND c.assinado_em IS NOT NULL AND c.excluido_em IS NULL";
+    public const FULL_SCHOLARSHIP='Bolsa integral: matrícula ou parcela sem envio ao Educbank.';
+    private const ACTIVE_CONTRACT="c.status='ativo' AND c.excluido_em IS NULL";
+    private const SIGNED_CONTRACT=self::ACTIVE_CONTRACT.' AND c.assinado_em IS NOT NULL';
+    private const COVERED_TOTAL='CAST(c.valor_liquido_total AS DECIMAL(15,2))=0 AND CAST(c.desconto_incondicional_total AS DECIMAL(15,2))>0';
     private static int $suspended=0;
     public function __construct(private Store $db){}
     public static function without(callable $work):mixed {self::$suspended++;try{return $work();}finally{self::$suspended--;}}
@@ -34,16 +37,45 @@ final class EducbankOutbox
     public function enrollment(int $id,bool $invoices=false):void
     {
         $m=$this->db->get('matriculas',$id);if(!empty($m['excluido_em']))return;$s=Settings::read((int)$m['codcoligada']);if(!$s['ativo'])return;
-        $this->put($m,$s,'matricula',$id,null,$this->signedContracts($id)!==[]);
-        if($invoices)foreach($this->titles('c.idmatricula',$id) as $row)$this->put($m,$s,'fatura',(int)$row['idlancamento'],(int)$row['idlancamento'],(bool)$row['assinado']);
+        $full=$this->studentHasFullScholarship((int)$m['idaluno']);
+        $this->putEnrollment($m,$s,$full);
+        if($invoices)foreach($this->titles('c.idmatricula',$id) as $row){
+            $title=(int)$row['idlancamento'];
+            $this->put($m,$s,'fatura',$title,$title,(bool)$row['assinado'],$full||(bool)$row['integral']);
+        }
     }
     public function invoice(int $id):void
     {
         $r=$this->titles('l.idlancamento',$id)[0]??null;if(!$r)return;
         $m=$this->db->get('matriculas',(int)$r['idmatricula']);if(!empty($m['excluido_em']))return;$s=Settings::read((int)$m['codcoligada']);if(!$s['ativo'])return;
         // A fresh bill always depends on the enrollment, including deferred renewal installments.
-        $this->put($m,$s,'matricula',(int)$m['idmatricula'],null,(bool)$r['assinado']||$this->signedContracts((int)$m['idmatricula'])!==[]);
-        $this->put($m,$s,'fatura',$id,$id,(bool)$r['assinado']);
+        $full=$this->studentHasFullScholarship((int)$m['idaluno']);
+        $this->putEnrollment($m,$s,$full);
+        $this->put($m,$s,'fatura',$id,$id,(bool)$r['assinado'],$full||(bool)$r['integral']);
+    }
+    private function putEnrollment(array $m,array $s,bool $full):void
+    {
+        $id=(int)$m['idmatricula'];
+        $contracts=$this->signedContracts($id);
+        // Signed renewals still need their local installments, even when nothing will go to Educbank.
+        $needsLocal=\EducacionalERP\Domain\EnrollmentStatus::open($m['status'])&&in_array(0,array_map('intval',array_column($contracts,'parcelas_geradas')),true);
+        $this->put($m,$s,'matricula',$id,null,$contracts!==[],!$needsLocal&&($full||$this->enrollmentContractsCovered($id)));
+    }
+    private function studentHasFullScholarship(int $student):bool
+    {
+        $table=$this->db->table('aluno_bolsas');
+        return $this->db->row("SELECT 1 AS integral FROM $table WHERE idaluno=%d AND ativo=1 GROUP BY idaluno HAVING SUM(percentual)>=100",[$student])!==null;
+    }
+    private function enrollmentContractsCovered(int $enrollment):bool
+    {
+        $table=$this->db->table('contratos');
+        return $this->db->row('SELECT 1 AS integral FROM '.$table.' c WHERE c.idmatricula=%d AND '.self::ACTIVE_CONTRACT.
+            ' GROUP BY c.idmatricula HAVING SUM(CASE WHEN '.self::COVERED_TOTAL.' THEN 0 ELSE 1 END)=0',[$enrollment])!==null;
+    }
+    public function excludedByScholarship(array $m,?int $title=null):bool
+    {
+        if($this->studentHasFullScholarship((int)$m['idaluno']))return true;
+        return $title===null?$this->enrollmentContractsCovered((int)$m['idmatricula']):(bool)($this->titles('l.idlancamento',$title)[0]['integral']??false);
     }
     public function signedContracts(int $enrollment):array
     {
@@ -55,14 +87,16 @@ final class EducbankOutbox
     }
     private function titles(string $column,int $id):array
     {
-        return $this->db->rows('SELECT l.idlancamento,c.idmatricula,CASE WHEN '.self::SIGNED_CONTRACT.' THEN 1 ELSE 0 END AS assinado FROM '.$this->db->table('lancamentos').' l JOIN '.$this->db->table('parcelas').' p ON p.idparcela=l.idparcela JOIN '.$this->db->table('contratos').' c ON c.idcontrato=p.idcontrato WHERE '.$column.'=%d AND l.excluido_em IS NULL',[$id]);
+        return $this->db->rows('SELECT l.idlancamento,c.idmatricula,CASE WHEN '.self::SIGNED_CONTRACT.' THEN 1 ELSE 0 END AS assinado,CASE WHEN '.self::ACTIVE_CONTRACT.' AND '.self::COVERED_TOTAL.' THEN 1 ELSE 0 END AS integral FROM '.$this->db->table('lancamentos').' l JOIN '.$this->db->table('parcelas').' p ON p.idparcela=l.idparcela JOIN '.$this->db->table('contratos').' c ON c.idcontrato=p.idcontrato WHERE '.$column.'=%d AND l.excluido_em IS NULL',[$id]);
     }
-    private function put(array $m,array $s,string $type,int $local,?int $title,bool $signed):void
+    private function put(array $m,array $s,string $type,int $local,?int $title,bool $signed,bool $excluded):void
     {
         $q=$this->db->table('educbank_fila');$values=[$m['codcoligada'],$s['ambiente'],Settings::scope($s)['tenant'],$type,$local,$m['idmatricula']];
         $titleSql=$title===null?'NULL':'%d';if($title!==null)$values[]=$title;$values[]=(string)$local;
-        $state=$signed?'pendente':self::WAITING_SIGNATURE;
-        $this->db->query("INSERT INTO $q (codcoligada,ambiente,tenant,tipo,idlocal,idmatricula,idlancamento,external_id,status) VALUES (%d,%s,%s,%s,%d,%d,$titleSql,%s,%s) ON DUPLICATE KEY UPDATE geracao=geracao+1,status=CASE WHEN idremoto IS NOT NULL OR identidade_hash IS NOT NULL THEN 'pendente' ELSE %s END,proxima_tentativa=NULL,erro=NULL,versao=versao+1",[...$values,$state,$state]);
+        $state=$excluded?'ignorado':($signed?'pendente':self::WAITING_SIGNATURE);
+        $reason=$excluded?self::FULL_SCHOLARSHIP:'';
+        $known='idremoto IS NOT NULL OR identidade_hash IS NOT NULL';
+        $this->db->query("INSERT INTO $q (codcoligada,ambiente,tenant,tipo,idlocal,idmatricula,idlancamento,external_id,status,erro) VALUES (%d,%s,%s,%s,%d,%d,$titleSql,%s,%s,NULLIF(%s,'')) ON DUPLICATE KEY UPDATE geracao=geracao+1,status=CASE WHEN $known THEN 'pendente' ELSE %s END,proxima_tentativa=NULL,erro=CASE WHEN $known THEN NULL ELSE NULLIF(%s,'') END,versao=versao+1",[...$values,$state,$reason,$state,$reason]);
     }
     public static function refresh(Store $db,int $company):void
     {

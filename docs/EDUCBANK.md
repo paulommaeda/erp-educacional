@@ -38,6 +38,7 @@ O líquido continua sendo original menos desconto incondicional. A pontualidade 
 
 - Inserções/alterações do banco registram a intenção de sincronização em `educbank_fila`, na mesma transação do ERP. Não há HTTP segurando a transação acadêmica/financeira.
 - A assinatura eletrônica confirmada ou o registro manual da assinatura libera o envio. A fila cria primeiro a matrícula e envia as faturas após a confirmação do UUID dela. Para faturas, vale a assinatura do contrato da própria parcela.
+- Alunos com bolsas ativas que somam 100% e matrículas com contrato integralmente coberto ficam fora dos novos envios. Uma bolsa que cobre somente algumas parcelas retira do envio as parcelas zeradas. Para faturas já emitidas, o cancelamento de uma parcela zerada continua sujeito à conferência do pagamento.
 - O worker consulta `externalId` antes de qualquer POST. Respostas perdidas depois da criação são reconciliadas com matrícula/aluno/CNPJ/contrato, sem aceitar silenciosamente outro registro com o mesmo identificador.
 - Vínculos únicos por coligada, ambiente, tenant, tipo e ID local. Sandbox e produção não compartilham UUIDs. Uma mudança de tenant com vínculos existentes exige migração, em vez de reenviar o histórico para outro destino.
 - Alterações de turma e RF atualizam a matrícula e as faturas abertas. Valor original, bolsa, pontualidade e vencimento atualizam a mesma fatura por PUT.
