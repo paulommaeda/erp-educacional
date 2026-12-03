@@ -89,6 +89,12 @@ try{
         }finally{wp_set_current_user(0);wp_set_current_user($prior);}
     },999,3);
     $root='erp-educacional/v1/';$config=$root.'assinatura-eletronica/configuracao';
+    $listed=static fn(string $ra,string $state)=>sigReq($root.'contratos?codperiodo=todos&search='.$ra.'&assinatura='.$state)->get_data();
+    $expectState=static function(string $ra,string $state)use($listed){
+        $list=$listed($ra,$state);
+        sigCheck($list['total']===1&&$list['items'][0]['ra']===$ra&&$list['items'][0]['assinatura_situacao']===$state,
+            'filtro e rótulo de assinatura correspondem ao estado '.$state);
+    };
     $out=sigPass(sigReq($config,'POST',['base'=>$base,'usuario'=>$user,'senha'=>$credential,'segredo'=>$secret]),'configuração aceita credenciais da coligada');
     sigCheck($out['tem_senha']&&$out['tem_segredo']&&!str_contains(wp_json_encode($out),$credential)&&!str_contains(wp_json_encode(get_option('ederp_assinatura')),$secret),'credenciais ficam protegidas e não são devolvidas ao navegador');
     $f=seedScholarships($db);$make=function(string $ra)use($db,$f,$key){
@@ -118,6 +124,8 @@ try{
     sigCheck($seen['items'][0]['situacao']==='viewed','contrato visualizado continua pendente de assinatura');
     $unsigned=sigPass(sigReq($root.'contratos?codperiodo=todos&assinatura=nao_assinado&search=000123'),'lista não assinados para ação em lote');
     sigCheck((int)$unsigned['items'][0]['envio_assinatura']['idenvio']===$n&&$unsigned['items'][0]['envio_assinatura']['situacao']==='viewed','listagem fornece a última revisão e o estado para conferência');
+    $expectState('000123','viewed');
+    sigCheck($listed('000123','sent')['total']===0,'um convite visualizado tem a situação correspondente no filtro');
     sigCheck(sigReq($root.'contratos?assinatura=outro')->get_status()===422,'lista recusa estado de assinatura inválido');
     wp_set_current_user(0);
     sigPass(sigReq($portal.'ack','POST',['clauses'=>array_keys($view['clauses']),'issued_sha256'=>$hash,'scroll_percent'=>100,'format'=>'pdf'],$headers),'ciência das cláusulas registrada');
@@ -141,6 +149,7 @@ try{
     $deliverNow=false;$cancel=sigPass(sigReq($api2.'/'.$initial['idenvio'].'/cancelar','POST',[]),'cancelamento confirmado por consulta autenticada');
     sigCheck($cancel['items'][0]['situacao']==='cancelled'&&!$db->get('contratos',(int)$other['idcontrato'])['assinado_em'],'cancelamento preserva o histórico e deixa o texto disponível para nova emissão');
     $revised=sigPass(sigReq($api2.'/enviar','POST',['versao'=>$other['versao']]),'contrato cancelado admite uma nova revisão')['items'][0];
+    sigCheck($listed('000124','cancelled')['total']===0,'a resolução usa a revisão mais recente do contrato');
     sigCheck((int)$revised['revisao']===2&&$revised['referencia']!==$initial['referencia'],'número e referência distinguem as duas revisões');
     $db->update('contratos',(int)$other['idcontrato'],['termo_snapshot'=>'Redação posterior ao envio.']);
     $proof=['uuid'=>$revised['uuid'],'external_ref'=>$revised['referencia'],'issued_sha256'=>$revised['original_hash'],'event_id'=>$revised['uuid'].':signed','status'=>'signed','event'=>'contract.signed','is_signed'=>true,'signed_at'=>gmdate('Y-m-d H:i:s'),'pdf_sha256'=>hash('sha256','certificado de teste')];
@@ -197,10 +206,12 @@ try{
     $docs->review($upload($optionalRejected),['versao'=>1,'status'=>'rejeitado','motivo'=>'Reenviar se desejar.'],$key());
     $motherDoc=$upload($mother);$approve($motherDoc);
     sigCheck(wp_next_scheduled(Notifications::AUTO_HOOK)!==false&&count($issuedBodies)===$autoInvites,'última aprovação confirmada agenda o envio');
+    $expectState('000127','automatico_pendente');
     $offlineIssue=true;$runAuto();
     $autoApi=$root.'contratos/'.$autoId.'/assinatura';$autoFailure=sigReq($autoApi)->get_data();
     sigCheck($autoFailure['automatico_pendente']&&$autoFailure['automatico_erro']&&$autoFailure['items'][0]['situacao']==='preparado'
         &&$db->get('aluno_documentos',$motherDoc)['status']==='aprovado','falha de envio preserva aprovação, referência e nova tentativa');
+    $expectState('000127','automatico_erro');
     $db->query('UPDATE '.$db->table('contratos').' SET assinatura_auto_apos=UTC_TIMESTAMP() WHERE idcontrato=%d',[$autoId]);
     $runAuto();$runAuto();$autoSent=sigReq($autoApi)->get_data();
     sigCheck(count($issuedBodies)===$autoInvites+1&&!$autoSent['automatico_pendente']&&!$autoSent['automatico_erro']&&$autoSent['items'][0]['situacao']==='sent'
@@ -309,6 +320,18 @@ try{
         &&!str_contains(wp_json_encode([$emailReminder,$waReminder]),$invitation),'lembretes preservam revisão e link sem devolver o convite ao navegador');
     sigReq($pathWA.'/'.$waJob['idenvio'].'/cancelar','POST',[]);
     sigCheck(sigReq($reminder,'POST',['canal'=>'email'])->get_status()===422&&count($reminderMail)===2,'convite cancelado não recebe lembrete');
+    sigReq($config,'POST',['base'=>$base,'usuario'=>$user,'enviar_apos_documentos'=>false]);
+    $make('000135');$manual=$make('000136');
+    sigPass(sigReq($root.'contratos/'.$manual['idcontrato'].'/assinar','POST',['versao'=>$manual['versao'],'confirmado'=>true]),'assinatura manual disponível na ficha');
+    foreach(['000123'=>'assinado_eletronico','000124'=>'revisao_assinada','000125'=>'expired','000132'=>'cancelled',
+        '000134'=>'sent','000135'=>'nao_enviado','000136'=>'assinado_registrado'] as $ra=>$state)$expectState((string)$ra,$state);
+    foreach(['preparado','draft','rejeitado'] as $i=>$state){
+        $ra=sprintf('%06d',137+$i);$sample=$make($ra);
+        $db->insert('assinatura_envios',['idcontrato'=>$sample['idcontrato'],'revisao'=>1,'api_base'=>$base,'referencia'=>'fixture-status-'.$ra,
+            'situacao'=>$state,'original_hash'=>str_repeat('a',64),'revisao_hash'=>str_repeat('b',64),'responsavel_nome'=>'TESTE',
+            'consultar_apos'=>gmdate('Y-m-d H:i:s')]);
+        $expectState($ra,$state);
+    }
     sigCheck(!$blocked,'todo o transporte ocorreu entre as rotas locais das duas extensões');
     echo "WORDPRESS_CONTRACT_SIGNATURES_OK: $checks verificações / WordPress $wp_version / MariaDB ".$wpdb->db_version()." / Assinatura ".EduSign\VERSION."\n";
 }finally{

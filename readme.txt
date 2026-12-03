@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.83
+Stable tag: 0.19.84
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,10 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.84 =
+* Lista de contratos com estados de assinatura em cores e filtro para cada situação, incluindo o andamento do envio automático.
+* A assinatura registrada aparece na coluna de situação de envio. A confirmação manual continua na ficha do contrato.
 
 = 0.19.83 =
 * Lembretes manuais de assinatura por e-mail e WhatsApp para o responsável financeiro, com o link de convite vigente.
