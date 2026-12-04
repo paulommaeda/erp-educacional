@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.88
+Stable tag: 0.19.89
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,9 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.89 =
+* Corrige o alinhamento dos botões Matricular aluno e Checklist de matrículas no cabeçalho da tela.
 
 = 0.19.88 =
 * A lista de alunos abre a ficha pelo nome. O cabeçalho oferece edição de cadastro para alterar o tipo entre Regular e AEE.

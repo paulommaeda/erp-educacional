@@ -70,8 +70,20 @@ async function until(condition){
     document.head.append(style);
   }
   directory.window.eval(workflow);
-  await until(()=>document.querySelector('.erp-enrollment-actions a'));
-  const actions=document.querySelector('.erp-enrollment-actions');
+  await until(()=>document.querySelector('.erp-enrollment-toolbar a'));
+  const heading=document.querySelector('.erp-enrollment-heading');
+  const actions=heading.querySelector('.erp-enrollment-toolbar');
+  assert.equal(heading.querySelector('h1').textContent,'Matrículas');
+  assert.equal(actions.matches('.erp-enrollment-actions'),false);
+  const headingStyle=directory.window.getComputedStyle(heading);
+  const actionsStyle=directory.window.getComputedStyle(actions);
+  assert.equal(headingStyle.display,'flex');
+  assert.equal(headingStyle.alignItems,'center');
+  assert.equal(actionsStyle.display,'flex');
+  assert.equal(actionsStyle.flexWrap,'wrap');
+  assert.equal(actionsStyle.gap,'12px');
+  assert.equal(actionsStyle.margin,'0px');
+  assert.notEqual(actionsStyle.maxWidth,'280px');
   const [enroll,checklist]=actions.children;
   assert.deepEqual([...actions.children].map(element=>element.textContent),['Matricular aluno','Checklist de matrículas']);
   assert.equal(new URL(checklist.href).searchParams.get('aba'),'checklist');

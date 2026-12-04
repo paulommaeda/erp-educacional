@@ -1,4 +1,4 @@
-# ERP Educacional - 0.19.88
+# ERP Educacional - 0.19.89
 
 Em **Alunos**, clique no nome para abrir a ficha. No cabeçalho, o administrador pode alterar o tipo entre **Regular** e **AEE** em **Editar cadastro**. A cor suave que destaca a linha e o cabeçalho dos alunos AEE é definida em **Configurações → Colégio e cores → Destaque para alunos AEE**.
 

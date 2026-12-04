@@ -161,14 +161,22 @@ dialog.erp-external-dialog>.erp-feedback.error{background:#fff1f0;color:#a12828;
 
 .erp-settings-tabs{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}.erp-settings-tabs button{min-height:44px;margin:0!important}.erp-settings-tabs button.active{background:var(--j-primary,#087f69);color:#fff;border-color:transparent}.erp-settings-content>section[hidden]{display:none!important}.erp-settings-content .ederp-card{margin:0 0 16px}@media(max-width:650px){.erp-settings-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.erp-settings-tabs button{width:100%;min-width:0;white-space:normal}}
 
-/* Academic action rows share height and alignment on desktop/mobile. */
-.ederp :is(.erp-academic-actions,.erp-enrollment-actions){display:flex;align-items:stretch;gap:12px;flex-wrap:wrap;margin:0 0 18px}
-.ederp :is(.erp-academic-actions,.erp-enrollment-actions)>:is(button,.erp-link-button){display:inline-flex;align-self:stretch;align-items:center;justify-content:center;box-sizing:border-box;min-height:48px;margin:0;padding:12px 18px;line-height:1.25;text-align:center}
+/* Keep the page toolbar separate from the actions menu in each enrollment row. */
+.ederp :is(.erp-academic-actions,.erp-enrollment-toolbar){display:flex;align-items:stretch;gap:12px;flex-wrap:wrap;margin:0 0 18px}
+.ederp :is(.erp-academic-actions,.erp-enrollment-toolbar)>:is(button,.erp-link-button){display:inline-flex;align-self:stretch;align-items:center;justify-content:center;box-sizing:border-box;min-height:48px;margin:0;padding:12px 18px;line-height:1.25;text-align:center}
+.ederp .erp-enrollment-heading{gap:12px 24px;margin:0 0 16px}
+.ederp .erp-enrollment-heading>h1,.ederp .erp-enrollment-toolbar{margin:0}
+.ederp .erp-enrollment-toolbar>:is(button,.erp-link-button){width:auto}
 .ederp .erp-academic-plans{margin:12px 0 20px}
 .ederp .erp-teacher-header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:16px}
 .ederp .erp-teacher-header h1{flex:1 1 100%;margin:0}
 .ederp .erp-teacher-header label{flex:1 1 220px}
-@media(max-width:600px){.ederp :is(.erp-academic-actions,.erp-enrollment-actions)>*{flex:1 1 180px}.ederp .erp-teacher-header label{flex-basis:100%}}
+@media(max-width:600px){
+  .ederp .erp-academic-actions>*{flex:1 1 180px}
+  .ederp .erp-enrollment-toolbar{width:100%}
+  .ederp .erp-enrollment-toolbar>:is(button,.erp-link-button){flex:1 1 140px}
+  .ederp .erp-teacher-header label{flex-basis:100%}
+}
 
 .ederp .erp-teachers-table{width:100%;margin-top:20px;border-collapse:collapse;table-layout:auto}
 .ederp .erp-teachers-table th{text-align:left}
