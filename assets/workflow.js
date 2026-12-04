@@ -753,7 +753,13 @@
     form.addEventListener('submit',e=>{e.preventDefault();refresh();});
     classes();await refresh();
   }
-  async function enrollmentList(){const [config,filters]=await Promise.all([api('configuracoes'),api('matriculas/filtros')]);root.replaceChildren();const top=h('div',undefined,'ederp-tools erp-enrollment-actions');top.append(button('Matricular aluno',()=>batchEnrollment()),link('Checklist de matrículas','matriculas',{aba:'checklist'}));root.append(top,h('h1','Matrículas'));
+  async function enrollmentList(){
+    const [config,filters]=await Promise.all([api('configuracoes'),api('matriculas/filtros')]);
+    const heading=h('header',undefined,'erp-page-heading erp-enrollment-heading');
+    const toolbar=h('div',undefined,'erp-enrollment-toolbar');
+    toolbar.append(button('Matricular aluno',()=>batchEnrollment()),link('Checklist de matrículas','matriculas',{aba:'checklist'}));
+    heading.append(h('h1','Matrículas'),toolbar);
+    root.replaceChildren(heading);
     const f=h('form',undefined,'erp-filter-grid'),result=h('div',undefined,'erp-enrollment-directory'),nav=h('div',undefined,'ederp-tools');root.append(f,result,nav);let page=1,serial=0;
     const period=select('codperiodo','Período letivo',[['todos','Todos os períodos'],...config.periodos.map(p=>[String(p.codperiodo),p.codigo+' — '+p.descricao])],String(EDERP.period||config.codperiodo||'todos'));
     const course=select('idcurso','Curso',[['','Todos os cursos'],...filters.cursos.map(c=>[c.idcurso,c.nome])]),shift=select('idturno','Turno',[['','Todos os turnos'],...filters.turnos.map(t=>[t.idturno,t.nome])]),classroom=select('idturma','Turma',[['','Todas as turmas']]);
