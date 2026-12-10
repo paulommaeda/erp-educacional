@@ -18,15 +18,20 @@ final class ContractPrint
     /** Render a contract already read in the authorized company scope. */
     public function render(array $contract):array
     {
-        $company=$this->db->get('coligadas',(int)$contract['codcoligada']);
-        $school=Coligadas::within((int)$contract['codcoligada'],static function()use($company){
+        $school=self::school($this->db,(int)$contract['codcoligada']);
+        $number=$contract['assinatura_numero_snapshot']?:$contract['numero'];
+        $safe=preg_replace('/[^\pL\pN._-]+/u','-',(string)$number)?:'contrato';
+        return ['nome'=>(($contract['tipo_documento']??'')==='aditivo'?'aditivo-':'contrato-').$safe.'.pdf','mime'=>'application/pdf','conteudo'=>base64_encode(ContractPdf::render($contract,$school))];
+    }
+
+    public static function school(Store $db,int $companyId):array
+    {
+        $company=$db->get('coligadas',$companyId);
+        return Coligadas::within($companyId,static function()use($company){
             $saved=get_option(SchoolIdentity::option(),false);$identity=SchoolIdentity::read();
             if($saved===false)$identity['nome']=$company['nome'];
             $identity['logo_padrao']=$saved===false&&(int)$company['codcoligada']===1;
             return $identity;
         });
-        $number=$contract['assinatura_numero_snapshot']?:$contract['numero'];
-        $safe=preg_replace('/[^\pL\pN._-]+/u','-',(string)$number)?:'contrato';
-        return ['nome'=>(($contract['tipo_documento']??'')==='aditivo'?'aditivo-':'contrato-').$safe.'.pdf','mime'=>'application/pdf','conteudo'=>base64_encode(ContractPdf::render($contract,$school))];
     }
 }

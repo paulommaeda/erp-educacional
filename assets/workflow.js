@@ -853,20 +853,22 @@
     };
   }
 
-  function downloadMeeting(record){
-    const file=document.implementation.createHTMLDocument(record.titulo);
-    file.documentElement.lang='pt-BR';
-    const charset=file.createElement('meta');charset.charset='UTF-8';file.head.prepend(charset);
-    const styles=file.createElement('style');
-    styles.textContent='body{margin:40px auto;max-width:760px;padding:0 24px;font:16px/1.6 system-ui,sans-serif;color:#18252a}h1{overflow-wrap:anywhere;font-size:22px}article{white-space:pre-wrap;overflow-wrap:anywhere}';
-    file.head.append(styles);
-    const title=file.createElement('h1');title.textContent=record.titulo;
-    const article=file.createElement('article');
-    article.append(...window.EDERPContractDocument.render(record.texto,'html').childNodes);
-    file.body.append(title,article);
-    const blob=new Blob(['<!doctype html>'+file.documentElement.outerHTML],{type:'text/html;charset=utf-8'});
-    const href=URL.createObjectURL(blob),download=h('a');download.href=href;download.download=record.titulo+'.html';
-    document.body.append(download);download.click();download.remove();setTimeout(()=>URL.revokeObjectURL(href),60000);
+  async function downloadMeeting(path,control,status){
+    control.disabled=true;
+    status.textContent='Gerando PDF...';
+    try{
+      const file=await api(path);
+      if(file.mime!=='application/pdf'||typeof file.conteudo!=='string')throw Error('O servidor não retornou um PDF válido.');
+      const raw=atob(file.conteudo);
+      if(!raw.startsWith('%PDF-'))throw Error('O servidor não retornou um PDF válido.');
+      const bytes=Uint8Array.from(raw,char=>char.charCodeAt(0));
+      const href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),download=h('a');
+      download.href=href;download.download=file.nome||'atendimento.pdf';
+      document.body.append(download);download.click();download.remove();
+      setTimeout(()=>URL.revokeObjectURL(href),60000);
+      status.textContent='';
+    }catch(error){status.textContent=error.message;}
+    finally{control.disabled=false;}
   }
 
   async function meetingRecords(container,student,initial=null){
@@ -907,9 +909,9 @@
         const row=await api(base+'/'+id);
         if(turn!==serial||!container.isConnected)return;
         const doc=card(row.titulo);doc.classList.add('erp-meeting-page');
-        const tools=h('div',undefined,'ederp-tools');
-        tools.append(button('Voltar aos atendimentos',()=>load(page),true),button('Editar atendimento',()=>edit(row)),
-          button('Baixar documento',()=>downloadMeeting(row),true));
+        const tools=h('div',undefined,'ederp-tools'),pdfStatus=message('');
+        const download=button('Baixar PDF',()=>downloadMeeting(base+'/'+row.idatendimento+'/pdf',download,pdfStatus),true);
+        tools.append(button('Voltar aos atendimentos',()=>load(page),true),button('Editar atendimento',()=>edit(row)),download);
         if(caps.deleteMeetings){
           const requestKey=key(),feedback=message('');
           const remove=button('Excluir atendimento',async()=>{
@@ -924,22 +926,39 @@
         }
         doc.append(h('p','RA '+row.ra_snapshot+' · '+row.nome_snapshot+' · '+date(row.data_atendimento)+' · '+row.periodo_snapshot+' · '+row.turma_snapshot));
         const body=window.EDERPContractDocument.render(row.texto,'html');body.classList.add('erp-meeting-body');
-        doc.append(tools,body);results.replaceChildren(doc);
+        doc.append(h('p','Atendimento realizado por: '+row.realizado_por_nome),tools,pdfStatus,body);results.replaceChildren(doc);
       }catch(error){if(turn===serial)results.replaceChildren(message(error.message,true),button('Voltar aos atendimentos',()=>load(page),true));}
     }
-    function edit(row){
-      disposeMeetingEditor();serial++;
-      const content=card(row?.titulo||'Novo atendimento'),form=h('form',undefined,'ederp-form erp-meeting-form');
-      const attended=input('data_atendimento','Data do atendimento','date',row?.data_atendimento||today);
-      const rich=meetingEditor(row?.texto);
-      form.dataset.modalInline='1';
-      form.append(attended.node,rich.node,button('Cancelar',()=>row?openRecord(row.idatendimento):load(page),true));
-      content.classList.add('erp-meeting-page');content.append(form);results.replaceChildren(content);
-      const controls=bind(form,base+(row?'/'+row.idatendimento:''),()=>({
-        data_atendimento:attended.input.value,texto:rich.value(),...(row?{versao:row.versao}:{})
-      }),()=>load(row?page:1,null,'Atendimento salvo.'),'Salvar atendimento');
-      rich.mount(controls.feedback,controls.submit);
-      attended.input.focus();
+    async function edit(row){
+      disposeMeetingEditor();
+      const turn=++serial;
+      results.replaceChildren(message('Carregando profissionais...'));
+      try{
+        const team=await api('atendimentos/profissionais');
+        if(turn!==serial||!container.isConnected)return;
+        const content=card(row?.titulo||'Novo atendimento'),form=h('form',undefined,'ederp-form erp-meeting-form');
+        const attended=input('data_atendimento','Data do atendimento','date',row?.data_atendimento||today);
+        const options=team.items.map(person=>[String(person.id),person.nome]);
+        const previous=String(row?.realizado_por_wp_user_id||'');
+        if(previous&&!options.some(([id])=>id===previous))options.push([previous,row.realizado_por_nome+' (registro anterior)']);
+        const author=String(row?row.autor_wp_user_id:team.atual);
+        const selected=previous||(options.some(([id])=>id===author)?author:'');
+        const professional=select('realizado_por_wp_user_id','Atendimento realizado por',[
+          ['',options.length?'Selecione o profissional':'Nenhum coordenador ou orientador cadastrado'],...options
+        ],selected);
+        const rich=meetingEditor(row?.texto);
+        form.dataset.modalInline='1';
+        form.append(attended.node,professional.node,rich.node,button('Cancelar',()=>row?openRecord(row.idatendimento):load(page),true));
+        content.classList.add('erp-meeting-page');content.append(form);results.replaceChildren(content);
+        const controls=bind(form,base+(row?'/'+row.idatendimento:''),()=>({
+          data_atendimento:attended.input.value,texto:rich.value(),realizado_por_wp_user_id:professional.input.value,
+          ...(row?{versao:row.versao}:{})
+        }),()=>load(row?page:1,null,'Atendimento salvo.'),'Salvar atendimento');
+        rich.mount(controls.feedback,controls.submit);
+        attended.input.focus();
+      }catch(error){
+        if(turn===serial)results.replaceChildren(message(error.message,true),button('Voltar aos atendimentos',()=>load(page),true));
+      }
     }
     await load(1,initial);
   }
