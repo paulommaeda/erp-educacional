@@ -83,6 +83,7 @@ final class Portal
         elseif($view==='ajuda'){HelpWiki::assets();HelpWiki::render();}
         elseif($view==='relatorios'){Reports::render(new Database($GLOBALS['wpdb']));}
         elseif($view==='requerimentos_bolsa'){ScholarshipRequestPage::review();}
+        elseif($view==='atendimentos')echo '<section class="erp-workflow" data-erp-screen="atendimentos"><p role="status">Carregando atendimentos...</p></section>';
         elseif($view==='documentos')echo '<section data-erp-documents><p role="status">Carregando documentos...</p></section>';
         elseif($view==='chat')echo '<section data-erp-chat><p role="status">Carregando conversas...</p></section>';
         elseif(in_array($view,['pessoas','alunos','professores','academico','matriculas','financeiro','gestao_financeira','contratos','bolsas','rematriculas','exportacao','importacao','requerimentos','configuracoes'],true)){

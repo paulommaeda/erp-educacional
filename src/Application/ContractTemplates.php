@@ -40,9 +40,9 @@ final class ContractTemplates
         return ContractTextLock::run($this->db,static fn()=>ContractShortcodes::save($data));
     }
 
-    private function render(string $text,string $format,array $contract):string
+    private function render(string $text,string $format,array $contract,array $extra=[]):string
     {
-        $native=$this->values($contract);
+        $native=$extra+$this->values($contract);
         $external=ContractShortcodes::configured();
         $replace=$external ? ContractShortcodes::substitute($native,$external) : static fn(string $s):string=>strtr($s,$native);
         $rendered=$format==='html' ? ContractMarkup::html($text,$replace,$native) : $replace($text);
@@ -140,10 +140,60 @@ final class ContractTemplates
         });
     }
 
-    private static function currency(int $cents):string {return 'R$ '.number_format($cents/100,2,',','.');}
-    private function installmentTokens(array $c):array
+    public const ADDENDUM_TOKENS=[
+        'aditivo_bolsas'=>'Bolsas aplicadas e total por benefício',
+        'aditivo_descontos'=>'Descontos incondicionais além das bolsas e seus totais',
+        'aditivo_parcelas'=>'Original, descontos incondicionais e líquido sem pontualidade por parcela',
+        'aditivo_valor_liquido_sem_pontualidade'=>'Total líquido sem pontualidade',
+        'aditivo_desconto_parcela'=>'Total incondicional por parcela, incluindo bolsas'
+    ];
+
+    public function renderAddendum(array $markup,array $contract,array $tokens):string
     {
-        $parcels=$this->db->rows('SELECT numero,valor_original,desconto_incondicional,valor_liquido FROM '.$this->db->table('parcelas').' WHERE idcontrato=%d ORDER BY numero',[(int)$c['idcontrato']]);
+        return $this->render($markup['texto'],$markup['formato_texto'],$contract,$tokens);
+    }
+
+    public function addendumValues(array $contract):array
+    {
+        $id=(int)$contract['idcontrato'];
+        $table=$this->db->table('parcelas');
+        $parcels=$this->db->rows("SELECT numero,valor_original,desconto_incondicional,valor_liquido,bolsas_json
+            FROM $table WHERE idcontrato=%d ORDER BY numero",[$id]);
+        if(!$parcels)$parcels=(new Scholarships($this->db))->plannedInstallments($contract,false,true);
+        $net=$discount=0;$grants=[];$rows=[];
+        foreach($parcels as $parcel){
+            $number=(int)$parcel['numero'];$gross=Money::cents($parcel['valor_original']);
+            $fixed=Money::cents($parcel['desconto_incondicional']);$liquid=Money::cents($parcel['valor_liquido']);
+            $discount+=$fixed;$net+=$liquid;
+            foreach(json_decode($parcel['bolsas_json']??'[]',true)??[] as $benefit){
+                $name=$benefit['nome'];$amount=Money::cents($benefit['valor']);
+                $grants[$name]=($grants[$name]??0)+$amount;
+            }
+            $rows[]='Parcela '.$number.' · Original '.self::currency($gross).' · Descontos '.self::currency($fixed).' · Líquido '.self::currency($liquid);
+        }
+        $other=$discount-array_sum($grants);
+        $rules=$this->db->table('contrato_descontos');
+        $benefits=$this->db->rows("SELECT nome,valor,parcela_inicio,parcela_fim FROM $rules
+            WHERE idcontrato=%d AND ativo=1 AND habilitado=1 AND (tipo<>'indicacao' OR indicacao_ativa=1) ORDER BY iddesconto",[$id]);
+        $descriptions=array_map(static fn($row)=>$row['nome'].' ('.self::currency(Money::cents($row['valor'])).' por parcela, da '.$row['parcela_inicio'].' à '.$row['parcela_fim'].')',$benefits);
+        $grantNames=[];
+        foreach($grants as $name=>$amount)if($amount>0)$grantNames[]=$name.' ('.self::currency($amount).')';
+        $values=$this->installmentTokens($contract,$parcels)+[
+            'aditivo_bolsas'=>$grantNames?implode('; ',$grantNames):'Sem bolsas aplicadas',
+            'aditivo_descontos'=>self::currency($other).($descriptions?' · '.implode('; ',$descriptions):''),
+            'aditivo_parcelas'=>implode("\n",$rows),
+            'aditivo_valor_liquido_sem_pontualidade'=>self::currency($net),
+            'aditivo_desconto_parcela'=>self::installmentDescription($parcels,'desconto_incondicional')['valor']
+        ];
+        $tokens=[];
+        foreach($values as $key=>$value)$tokens['['.$key.']']=$value;
+        return $tokens;
+    }
+
+    private static function currency(int $cents):string {return 'R$ '.number_format($cents/100,2,',','.');}
+    private function installmentTokens(array $c,?array $parcels=null):array
+    {
+        $parcels??=$this->db->rows('SELECT numero,valor_original,desconto_incondicional,valor_liquido FROM '.$this->db->table('parcelas').' WHERE idcontrato=%d ORDER BY numero',[(int)$c['idcontrato']]);
         if(!$parcels)$parcels=(new Scholarships($this->db))->plannedInstallments($c);
         $totals=['valor_original'=>0,'desconto_incondicional'=>0,'valor_liquido'=>0];
         foreach($parcels as $p)foreach($totals as $field=>$_)$totals[$field]+=Money::cents($p[$field]);

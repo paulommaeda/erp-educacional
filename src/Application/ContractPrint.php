@@ -27,6 +27,6 @@ final class ContractPrint
         });
         $number=$contract['assinatura_numero_snapshot']?:$contract['numero'];
         $safe=preg_replace('/[^\pL\pN._-]+/u','-',(string)$number)?:'contrato';
-        return ['nome'=>'contrato-'.$safe.'.pdf','mime'=>'application/pdf','conteudo'=>base64_encode(ContractPdf::render($contract,$school))];
+        return ['nome'=>(($contract['tipo_documento']??'')==='aditivo'?'aditivo-':'contrato-').$safe.'.pdf','mime'=>'application/pdf','conteudo'=>base64_encode(ContractPdf::render($contract,$school))];
     }
 }

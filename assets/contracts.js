@@ -42,8 +42,8 @@
   let models=[],tokens={},externalTokens=[],page=1,generation=0,active='contracts',rows=[];
   const params=new URLSearchParams(location.search),student=params.get('aluno');
   root.replaceChildren(h('h1',canContracts?'Contratos':'Bolsas e descontos dos contratos'),h('p',canContracts?'Consulte os contratos dos alunos e cadastre os modelos usados pela secretaria.':'Busque o aluno, RA ou contrato para aplicar e gerenciar bolsas, descontos e indicações.'));
-  const notice=feedback(),tabs=h('nav',undefined,'erp-tabs'),listTab=button('Contratos dos alunos',()=>switchTab('contracts')),modelsTab=button('Modelos de contrato',()=>switchTab('models')),listPanel=h('section'),modelPanel=h('section');
-  tabs.setAttribute('aria-label','Áreas de contratos');tabs.append(listTab);if(canContracts)tabs.append(modelsTab);else tabs.hidden=true;root.append(tabs,notice,listPanel,modelPanel);
+  const notice=feedback(),tabs=h('nav',undefined,'erp-tabs'),listTab=button('Contratos dos alunos',()=>switchTab('contracts')),modelsTab=button('Modelos de contrato',()=>switchTab('models')),addendaTab=button('Modelos de aditivo',()=>switchTab('addenda')),listPanel=h('section'),modelPanel=h('section'),addendaPanel=h('section');
+  tabs.setAttribute('aria-label','Áreas de contratos');tabs.append(listTab);if(canContracts)tabs.append(modelsTab,addendaTab);else tabs.hidden=true;root.append(tabs,notice,listPanel,modelPanel,addendaPanel);
   const searchForm=h('form',undefined,'erp-contract-filters');
   const search=field('search','Buscar por aluno, RA ou contrato','','search',false);
   const status=choice('status','Situação',[['','Todas'],['ativo','Ativos'],['pendente','Aguardando parcelas'],['cancelado','Cancelados']]);
@@ -114,7 +114,18 @@
   searchForm.onsubmit=e=>{e.preventDefault();applyFilters();};
   status.input.onchange=signatureFilter.input.onchange=applyFilters;
 
-  function switchTab(view){if(view==='models'&&!canContracts)view='contracts';active=view;listPanel.hidden=view!=='contracts';modelPanel.hidden=view!=='models';listTab.setAttribute('aria-pressed',String(view==='contracts'));modelsTab.setAttribute('aria-pressed',String(view==='models'));listTab.classList.toggle('active',view==='contracts');modelsTab.classList.toggle('active',view==='models');if(view==='models')loadModels();else load();}
+  function switchTab(view){
+    if(!canContracts)view='contracts';
+    active=view;
+    for(const [name,tab,panel] of [['contracts',listTab,listPanel],['models',modelsTab,modelPanel],['addenda',addendaTab,addendaPanel]]){
+      panel.hidden=name!==view;
+      tab.setAttribute('aria-pressed',String(name===view));
+      tab.classList.toggle('active',name===view);
+    }
+    if(view==='addenda')loadAddendumModels();
+    else if(view==='models')loadModels();
+    else load();
+  }
 
   async function load(){
     const turn=++generation;
@@ -380,11 +391,11 @@
     }catch(e){if(m.dialog.isConnected)m.status.textContent=e.message;}
   }
   async function getContract(id,title,done){const m=modal(title);m.status.textContent='Carregando contrato...';try{const c=await api('contratos/'+id);if(!m.dialog.isConnected)return;m.status.textContent='';await done(c,m);}catch(e){m.status.textContent=e.message;}return m;}
-  async function printContract(current,m,button){
+  async function printContract(current,m,button,path='contratos/'+current.idcontrato+'/pdf'){
     const popup=window.open('','_blank');if(popup){popup.opener=null;popup.document.title='Preparando contrato';popup.document.body.textContent='Preparando o PDF do contrato...';}
     button.disabled=true;m.status.textContent='Preparando impressão...';
     try{
-      const result=await api('contratos/'+current.idcontrato+'/pdf');if(result.mime!=='application/pdf'||typeof result.conteudo!=='string')throw Error('O servidor não retornou um PDF válido.');
+      const result=await api(path);if(result.mime!=='application/pdf'||typeof result.conteudo!=='string')throw Error('O servidor não retornou um PDF válido.');
       const raw=atob(result.conteudo);if(!raw.startsWith('%PDF-'))throw Error('O servidor não retornou um PDF válido.');
       const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
       if(popup&&!popup.closed)popup.location.replace(url);
@@ -401,7 +412,9 @@
       signature.append(h('p','Confirme que este texto já foi assinado. Após registrar, a marcação e o texto serão permanentes. Bolsas, descontos e operações financeiras continuam disponíveis.'));
       const requestKey=uuid(),record=button('Registrar contrato assinado',async()=>{if(!check.checked||m.dialog.dataset.busy==='1')return;m.dialog.dataset.busy='1';record.disabled=check.disabled=m.close.disabled=true;m.status.textContent='Registrando assinatura...';try{await api('contratos/'+id+'/assinar',{versao:c.versao,confirmado:true},requestKey);m.dialog.close();notice.textContent='Contrato marcado como assinado. O texto está bloqueado permanentemente.';await load();await openContract(id);}catch(error){m.status.textContent=error.message;}finally{m.dialog.dataset.busy='0';record.disabled=!check.checked;check.disabled=m.close.disabled=false;}});record.disabled=true;check.onchange=()=>{record.disabled=!check.checked;};signature.append(record);
     }else{check.disabled=true;signature.append(h('p','A assinatura é registrada em contratos ativos.'));}
-    const print=button('Imprimir contrato',()=>printContract(c,m,print));m.content.append(signature,print);signaturePanel(c,m);
+    const print=button('Imprimir contrato',()=>printContract(c,m,print));const tools=h('div',undefined,'erp-contract-toolbar');
+    tools.append(print,button('Termos aditivos',()=>{m.dialog.close();openAddenda(c);},'erp-secondary'));
+    m.content.append(signature,tools);signaturePanel(c,m);
   });}
 
   async function signatureSettings(){
@@ -526,10 +539,10 @@
     }catch(error){m.status.textContent=error.message;}
   }
 
-  async function signaturePanel(c,m){
+  async function signaturePanel(c,m,addendum=null){
     const section=h('section',undefined,'erp-contract-signature'),title=h('h3','Assinatura eletrônica'),body=h('div'),feedbackNode=feedback();
     section.append(title,body,feedbackNode);m.content.append(section);
-    const path='contratos/'+c.idcontrato+'/assinatura';
+    const path='contratos/'+c.idcontrato+(addendum?'/aditivos/'+addendum.idaditivo:'')+'/assinatura';
     let busy=false,sendKey=uuid();
     async function run(fn){
       if(busy)return;busy=true;const buttons=[...body.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
@@ -539,9 +552,14 @@
       finally{busy=false;buttons.forEach(b=>b.disabled=false);}
     }
     async function refresh(data){
-      if(data.items.some(r=>r.situacao==='signed'&&Number(r.vinculado))&&!c.assinado_em){m.dialog.close();await load();await openContract(c.idcontrato);return;}
+      const signed=addendum?addendum.assinado_em:c.assinado_em;
+      if(data.items.some(r=>r.situacao==='signed'&&Number(r.vinculado))&&!signed){
+        m.dialog.close();
+        if(addendum){await openAddendum(c,addendum.idaditivo);return;}
+        await load();await openContract(c.idcontrato);return;
+      }
       paint(data);
-      await load();
+      if(!addendum)await load();
     }
     function paint(data){
       body.replaceChildren();
@@ -550,10 +568,10 @@
       else if(data.automatico_pendente)body.append(h('p','O ERP está verificando os documentos para o envio automático.'));
       if(!data.configurado&&!rows.length){body.append(h('p','A integração de assinatura ainda precisa ser configurada para esta coligada.'));return;}
       const open=latest&&pendingSignature.has(latest.situacao);
-      if(data.configurado&&!c.assinado_em&&c.status==='ativo'&&(!open||latest.situacao==='preparado')){
+      if(data.configurado&&!(addendum?addendum.assinado_em:c.assinado_em)&&c.status==='ativo'&&(!open||latest.situacao==='preparado')){
         if(!open)sendKey=uuid();
         body.append(h('p','O responsável financeiro '+c.responsavel+(c.responsavel_email?' ('+c.responsavel_email+')':'')+' receberá o convite por e-mail.'),
-          button(open?'Retomar envio':'Enviar PDF para assinatura',()=>run(async()=>refresh(await api(path+'/enviar',{versao:c.versao},sendKey)))));
+          button(open?'Retomar envio':'Enviar PDF para assinatura',()=>run(async()=>refresh(await api(path+'/enviar',{versao:addendum?.versao??c.versao},sendKey)))));
       }
       for(const row of rows){
         const item=h('article',undefined,'erp-scholarship-card'),ref=path+'/'+row.idenvio;
@@ -567,7 +585,7 @@
         if(pendingSignature.has(row.situacao)){
           const actions=h('div',undefined,'erp-contract-toolbar');
           actions.append(button('Consultar situação',()=>run(async()=>refresh(await api(ref+'/consultar',{})))));
-          if(row===latest&&canRemind(c,row))actions.append(button('Enviar lembrete',()=>openReminder(c),'erp-secondary'));
+          if(!addendum&&row===latest&&canRemind(c,row))actions.append(button('Enviar lembrete',()=>openReminder(c),'erp-secondary'));
           actions.append(button('Cancelar solicitação',()=>{if(window.confirm('Cancelar o envio desta revisão para assinatura?'))run(async()=>refresh(await api(ref+'/cancelar',{})));},'erp-secondary'));
           item.append(actions);
         }
@@ -640,16 +658,16 @@
     refresh();
     return action;
   }
-  function insertTokens(textarea){
+  function insertTokens(textarea,available=tokens,externals=externalTokens){
     const details=h('details',undefined,'erp-contract-tokens'),items=h('div');
     details.append(h('summary','Shortcodes disponíveis — clique para inserir'),items);
-    for(const [name,label] of Object.entries(tokens)){
+    for(const [name,label] of Object.entries(available)){
       const token='['+name+']';
       const action=button(token,()=>insertText(textarea,token));
       action.title=label;
       items.append(action);
     }
-    for(const token of externalTokens)items.append(button(token,()=>insertText(textarea,token)));
+    for(const token of externals)items.append(button(token,()=>insertText(textarea,token)));
     return details;
   }
   function editModel(model){const m=modal(model?'Editar modelo de contrato':'Novo modelo de contrato'),form=h('form',undefined,'ederp-form erp-contract-form'),name=field('nome','Nome do modelo',model?.nome||''),version=field('versao_texto','Versão do texto',model?.versao_texto||'1'),text=field('texto','Texto com shortcodes',model?.texto||defaultModelText,'textarea'),enabled=choice('ativo','Situação',[['1','Ativo'],['0','Inativo']]),standard=choice('padrao','Usar como padrão',[['0','Não'],['1','Sim']]);name.input.maxLength=191;version.input.maxLength=40;text.input.maxLength=40000;enabled.input.value=String(model?.ativo??1);standard.input.value=String(model?.padrao??0);form.append(name.node,version.node,text.node,tuitionClauseButton(text.input),insertTokens(text.input),h('p',htmlHint),enabled.node,standard.node);
@@ -658,5 +676,95 @@
     bind(m,form,'modelos-contrato'+(model?'/'+model.idmodelo:''),()=>({nome:name.input.value,versao_texto:version.input.value,texto:text.input.value,...(format.input.value!=='auto'?{formato_texto:format.input.value}:{}),ativo:enabled.input.value,padrao:standard.input.value,...(model?{versao:model.versao,motivo:reason.input.value}:{})}),async(result)=>{notice.textContent='Modelo salvo. '+(result.contratos_atualizados||0)+' textos de contratos não assinados atualizados. Textos assinados foram preservados.';await loadModels();});
   }
   function removeModel(model){const m=modal('Excluir modelo '+model.nome),form=h('form',undefined,'ederp-form'),reason=field('motivo','Motivo da exclusão','','textarea');reason.input.maxLength=2000;form.append(h('p','O modelo deixará de aparecer nas novas emissões. Os contratos já gerados serão preservados.'+(Number(model.padrao)?' Este é o modelo padrão; defina outro após a exclusão.':'')),reason.node);m.content.append(form);bind(m,form,'modelos-contrato/'+model.idmodelo+'/excluir',()=>({versao:model.versao,motivo:reason.input.value}),async()=>{notice.textContent='Modelo excluído.';await loadModels();});form.querySelector('button').textContent='Excluir modelo';}
-  document.addEventListener('ederp:refresh',()=>active==='models'?loadModels():load());switchTab(params.get('aba')==='modelos'?'models':'contracts');
+  async function loadAddendumModels(){
+    addendaPanel.replaceChildren(h('p','Carregando modelos...'));
+    try{
+      const data=await api('modelos-aditivo');
+      const tools=h('div',undefined,'erp-contract-toolbar');
+      tools.append(button('Novo modelo de aditivo',()=>editAddendumModel(data)));
+      addendaPanel.replaceChildren(tools);
+      if(!data.items.length)addendaPanel.append(h('p','Nenhum modelo de aditivo cadastrado.'));
+      for(const row of data.items){
+        const card=h('article',undefined,'ederp-card');
+        card.append(h('h2',row.nome),h('p',Number(row.ativo)?'Ativo':'Inativo'),
+          button('Editar modelo',()=>editAddendumModel(data,row),'erp-secondary'));
+        addendaPanel.append(card);
+      }
+    }catch(error){addendaPanel.replaceChildren(h('p',error.message),button('Tentar novamente',loadAddendumModels));}
+  }
+
+  function editAddendumModel(data,row=null){
+    const m=modal(row?'Editar modelo de aditivo':'Novo modelo de aditivo');
+    const form=h('form',undefined,'ederp-form erp-contract-form');
+    const name=field('nome','Nome do modelo',row?.nome),text=field('texto','Texto com shortcodes',row?.texto??data.texto_padrao,'textarea');
+    const state=choice('ativo','Situação',[['1','Ativo'],['0','Inativo']]);
+    name.input.maxLength=191;text.input.maxLength=40000;state.input.value=String(row?.ativo??1);
+    form.append(name.node,text.node,insertTokens(text.input,data.shortcodes,[]),state.node);m.content.append(form);
+    bind(m,form,'modelos-aditivo'+(row?'/'+row.idmodelo_aditivo:''),()=>({
+      nome:name.input.value,texto:text.input.value,ativo:state.input.value,...(row?{versao:row.versao}:{})
+    }),loadAddendumModels);
+  }
+
+  async function openAddenda(contract){
+    const m=modal('Termos aditivos · '+contract.numero),base='contratos/'+contract.idcontrato+'/aditivos';
+    async function listAddenda(page=1){
+      m.status.textContent='Carregando aditivos...';
+      try{
+        const result=await api(base+'?page='+page);
+        if(!m.dialog.isConnected)return;
+        m.content.replaceChildren();
+        if(result.ativo)m.content.append(button('Criar termo aditivo',()=>{m.dialog.close();editAddendum(contract);}));
+        if(!result.items.length)m.content.append(h('p','Nenhum termo aditivo neste contrato.'));
+        for(const row of result.items){
+          const article=h('article',undefined,'ederp-card');
+          const state=row.assinado_em?'assinado_eletronico':(row.situacao==='signed'?'revisao_assinada':row.situacao||'nao_enviado');
+          article.append(h('h3','Aditivo '+row.idaditivo),signatureBadge(state),h('p','Criado em '+date(row.criado_em)),
+            button('Abrir aditivo',()=>{m.dialog.close();openAddendum(contract,row.idaditivo);},'erp-secondary'));
+          m.content.append(article);
+        }
+        if(page>1||result.more){
+          const pager=h('nav',undefined,'erp-contract-toolbar'),previous=button('Anterior',()=>listAddenda(page-1)),next=button('Próxima',()=>listAddenda(page+1));
+          previous.disabled=page<2;next.disabled=!result.more;pager.append(previous,next);m.content.append(pager);
+        }
+        m.status.textContent='';
+      }catch(error){m.status.textContent=error.message;}
+    }
+    await listAddenda();
+  }
+
+  async function openAddendum(contract,id){
+    const m=modal('Termo aditivo '+id),base='contratos/'+contract.idcontrato+'/aditivos/'+id;
+    try{
+      const row=await api(base);
+      if(!m.dialog.isConnected)return;
+      const tools=h('div',undefined,'erp-contract-toolbar');
+      const print=button('Imprimir aditivo',()=>printContract(contract,m,print,base+'/pdf'));
+      tools.append(button('Voltar aos aditivos',()=>{m.dialog.close();openAddenda(contract);},'erp-secondary'),print);
+      if(contract.status==='ativo'&&!row.assinado_em)tools.append(button('Editar aditivo',()=>{m.dialog.close();editAddendum(contract,row);},'erp-secondary'));
+      m.content.append(h('p','Contrato '+row.contrato_numero_snapshot+' · '+contract.aluno),tools,contractText(row.termo_snapshot,row.formato_texto));
+      await signaturePanel(contract,m,row);
+    }catch(error){m.status.textContent=error.message;}
+  }
+
+  async function editAddendum(contract,row=null){
+    const m=modal(row?'Editar termo aditivo':'Criar termo aditivo');
+    try{
+      const data=await api('modelos-aditivo');
+      if(!m.dialog.isConnected)return;
+      const form=h('form',undefined,'ederp-form erp-contract-form'),models=data.items.filter(model=>Number(model.ativo));
+      const model=choice('idmodelo_aditivo','Modelo',[['','Texto padrão ou personalizado'],...models.map(item=>[item.idmodelo_aditivo,item.nome])]);
+      const text=field('texto','Texto do aditivo',row?.texto??data.texto_padrao,'textarea');text.input.maxLength=40000;
+      if(models.some(item=>String(item.idmodelo_aditivo)===String(row?.idmodelo_aditivo)))model.input.value=row.idmodelo_aditivo;
+      model.input.onchange=()=>{text.input.value=models.find(item=>String(item.idmodelo_aditivo)===model.input.value)?.texto??data.texto_padrao;};
+      form.append(h('p','Confira o documento preenchido antes de enviar ao responsável. O líquido aplica bolsas e descontos incondicionais; a pontualidade fica fora do cálculo.'),model.node,text.node,insertTokens(text.input,data.shortcodes,[]));
+      m.content.append(form);
+      bind(m,form,'contratos/'+contract.idcontrato+'/aditivos'+(row?'/'+row.idaditivo:''),()=>{
+        const selected=models.find(item=>String(item.idmodelo_aditivo)===model.input.value);
+        return {texto:text.input.value,...(selected?{idmodelo_aditivo:selected.idmodelo_aditivo,modelo_versao:selected.versao}:{}),...(row?{versao:row.versao}:{})};
+      },saved=>openAddendum(contract,saved.idaditivo));
+    }catch(error){m.status.textContent=error.message;}
+  }
+
+  document.addEventListener('ederp:refresh',()=>switchTab(active));
+  switchTab(({modelos:'models',aditivos:'addenda'})[params.get('aba')]||'contracts');
 })();

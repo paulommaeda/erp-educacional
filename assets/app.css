@@ -473,3 +473,21 @@ dialog.erp-external-dialog>.erp-feedback.error{background:#fff1f0;color:#a12828;
  .erp-lesson-period-row>label:first-child,.erp-lesson-period-row>button{grid-column:1/-1;justify-self:start}
  .erp-lesson-period-row>label:first-child{width:min(100%,9rem)}
 }
+
+.ederp .erp-meeting-page{max-width:54rem;margin-inline:auto}
+.ederp .erp-meeting-item{padding:14px 18px}
+.ederp .erp-meeting-item p{margin:6px 0 0;color:var(--j-muted,#516762)}
+.ederp .erp-meeting-open{text-align:left;overflow-wrap:anywhere}
+.ederp .erp-meeting-page h2{overflow-wrap:anywhere}
+.ederp .erp-meeting-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ederp .erp-meeting-format,.ederp .erp-meeting-editor{grid-column:1/-1}
+.ederp .erp-meeting-format{display:flex;flex-wrap:wrap;gap:8px}
+.ederp .erp-meeting-format button{width:auto;padding:8px 12px}
+.ederp .erp-meeting-editor,.ederp .erp-meeting-body{
+  background:var(--j-surface,#fff);border:1px solid var(--j-line,#cddad4);border-radius:12px;
+  white-space:pre-wrap;overflow-wrap:anywhere;padding:clamp(16px,4vw,38px);line-height:1.65
+}
+.ederp .erp-meeting-editor{min-height:320px}
+.ederp .erp-meeting-editor:focus{outline:2px solid var(--j-action,var(--erp-accent));outline-offset:2px}
+.ederp .erp-meeting-body{margin-top:16px;min-height:160px}
+@media(max-width:599px){.ederp .erp-meeting-form{grid-template-columns:1fr}}

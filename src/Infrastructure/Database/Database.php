@@ -48,9 +48,13 @@ final class Database implements \EducacionalERP\Domain\Store
     }
     public function update(string $table, int $id, array $data): void
     {
-        if($table==='contratos'&&!$this->transaction){$this->atomic(fn()=>$this->update($table,$id,$data));return;}
-        $before=$this->get($table,$id,$table==='contratos');
+        if(in_array($table,['contratos','contrato_aditivos'],true)&&!$this->transaction){$this->atomic(fn()=>$this->update($table,$id,$data));return;}
+        $before=$this->get($table,$id,in_array($table,['contratos','contrato_aditivos'],true));
         if($table==='contratos')\EducacionalERP\Domain\ContractText::assertUpdate($before,$data);
+        if($table==='contrato_aditivos'&&!empty($before['assinado_em'])){
+            foreach($data as $field=>$value)if((string)($before[$field]??'')!==(string)$value)
+                throw new \EducacionalERP\Domain\RuleViolation('O documento e a assinatura do termo aditivo são permanentes.');
+        }
         $data=Ownership::apply($this,$table,$data,$before);
         $data['atualizado_em'] = gmdate('Y-m-d H:i:s');
         $this->validateColumns($table, $data);

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace EducacionalERP\Infrastructure\Signature;
 
-use EducacionalERP\Application\{Coligadas,ContractSignatures};
+use EducacionalERP\Application\{Coligadas,ContractAddenda,ContractSignatures};
 use EducacionalERP\Domain\{RuleViolation,Store};
 use EducacionalERP\Infrastructure\Educbank\Settings as EncryptedSettings;
 
@@ -56,7 +56,8 @@ final class WhatsApp
             if(!Settings::whatsAppEnabled($settings)){$state='pendente';return;}
             try{$token=EncryptedSettings::reveal($settings['whatsapp_token']);}catch(RuleViolation){return;}
             [$number,$url,$school]=$context;
-            $message="Olá! $school disponibilizou um contrato para sua assinatura. Abra o link individual e confirme seus dados no portal de assinatura:\n$url";
+            $document=$row['idaditivo']!==null?'um termo aditivo':'um contrato';
+            $message="Olá! $school disponibilizou $document para sua assinatura. Abra o link individual e confirme seus dados no portal de assinatura:\n$url";
             $sending=(bool)$this->db->query("UPDATE $table SET whatsapp_situacao='enviando'
                 WHERE idenvio=%d AND whatsapp_situacao='preparando' AND whatsapp_tentar_em=%s",[$id,$lease]);
             if(!$sending)return;
@@ -91,7 +92,13 @@ final class WhatsApp
     {
         if(!in_array($row['situacao'],['sent','viewed'],true)||!$row['uuid'])return null;
         $contract=$this->db->get('contratos',(int)$row['idcontrato']);
-        if($contract['status']!=='ativo'||$contract['assinado_em']||$contract['excluido_em']||!ContractSignatures::matchesRevision($contract,$row))return null;
+        if($contract['status']!=='ativo'||$contract['excluido_em'])return null;
+        if($row['idaditivo']!==null){
+            $draft=(new ContractAddenda($this->db))->get((int)$row['idcontrato'],(int)$row['idaditivo']);
+            if((int)$draft['codpessoa_rf_atual']!==(int)$contract['codpessoa_rf_atual'])return null;
+            $contract=ContractAddenda::document($contract,$draft);
+        }
+        if($contract['assinado_em']||!ContractSignatures::matchesRevision($contract,$row))return null;
         $person=$this->db->get('pessoas',(int)$contract['codpessoa_rf_atual']);
         if(!(int)$person['ativo'])return null;
         $number=self::number((string)$person['telefone']);

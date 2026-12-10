@@ -233,9 +233,10 @@
         bind(f,'cadastros/alunos/'+a.idaluno,()=>({...dataOf(f),versao:a.versao}),()=>sheet(),'Salvar cadastro');
       }
     }
-    const tabs=h('nav',undefined,'erp-tabs'),out=h('div');root.append(tabs,out);let active=new URLSearchParams(location.search).get('aba')||'dados';const items=[['dados','Dados do aluno'],['responsaveis','Pais e responsáveis']];if(caps.academic)items.push(['matriculas','Matrículas e turmas']);if(caps.finance)items.push(['financeiro','Financeiro']);if(caps.admin||caps.discounts)items.push(['bolsas_aluno','Bolsas do aluno']);items.push(['historico_anterior','Histórico escolar anterior']);if(caps.documents)items.push(['documentos','Documentos']);if(caps.pickups)items.push(['retiradas','Autorizações de retirada']);for(const group of EDERP.fieldGroups||[])if(Number(group.ativo)&&(EDERP.additionalFields||[]).some(x=>Number(x.ativo)&&!x.secao_protegida&&Number(x.exibir_aluno??1)&&String(x.idgrupo)===String(group.idgrupo)))items.push(['grupo_'+group.idgrupo,group.nome]);
+    const tabs=h('nav',undefined,'erp-tabs'),out=h('div');root.append(tabs,out);let active=new URLSearchParams(location.search).get('aba')||'dados';const items=[['dados','Dados do aluno'],['responsaveis','Pais e responsáveis']];if(caps.academic)items.push(['matriculas','Matrículas e turmas']);if(caps.meetings)items.push(['atendimentos','Atendimentos']);if(caps.finance)items.push(['financeiro','Financeiro']);if(caps.admin||caps.discounts)items.push(['bolsas_aluno','Bolsas do aluno']);items.push(['historico_anterior','Histórico escolar anterior']);if(caps.documents)items.push(['documentos','Documentos']);if(caps.pickups)items.push(['retiradas','Autorizações de retirada']);for(const group of EDERP.fieldGroups||[])if(Number(group.ativo)&&(EDERP.additionalFields||[]).some(x=>Number(x.ativo)&&!x.secao_protegida&&Number(x.exibir_aluno??1)&&String(x.idgrupo)===String(group.idgrupo)))items.push(['grupo_'+group.idgrupo,group.nome]);
     async function render(tab){active=tab;tabs.querySelectorAll('button[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-pressed',String(b.dataset.tab===tab));});const u=new URL(location.href);u.searchParams.set('aba',tab);history.replaceState({},'',u);out.replaceChildren();
       if(tab==='dados')studentPersonal(out,d);
+      else if(tab==='atendimentos'&&caps.meetings)await meetingRecords(out,a.idaluno);
       else if(tab.startsWith('grupo_')){const group=(EDERP.fieldGroups||[]).find(g=>'grupo_'+g.idgrupo===tab&&Number(g.ativo));if(!group)throw Error('Grupo indisponível.');const c=card(group.nome);out.append(c);const defs=(EDERP.additionalFields||[]).filter(x=>Number(x.ativo)&&!x.secao_protegida&&Number(x.exibir_aluno??1)&&String(x.idgrupo)===String(group.idgrupo));const rows=extraRecords(defs,p.campos_adicionais||{});if(rows.length)c.append(recordGrid(rows));if(caps.admin){const f=h('form',undefined,'ederp-form erp-person-fields');window.EDERPFields.extras(f,p,true,group.idgrupo);f.dataset.modalTitle='Editar '+group.nome;c.append(f);bind(f,'pessoas/'+p.codpessoa,()=>({...dataOf(f),versao:p.versao}),()=>sheet());}}
       else if(tab==='historico_anterior'){try{await window.EDERPHistory.student(out,a.idaluno,caps.admin);}catch(e){out.append(message(e.message,true));}}
       else if(tab==='retiradas')await window.EDERPAdmissions.pickups(out,a.idaluno);
@@ -780,6 +781,150 @@
     async function load(){const turn=++serial;try{const d=await api('secretaria/alunos?'+new URLSearchParams({search:q.input.value,page,bolsas_aluno:'1'}));if(turn!==serial)return;rows=d.items;draw();prev.disabled=page===1;next.disabled=page*20>=d.total;}catch(e){list.replaceChildren(message(e.message,true));}}
     bind(f,'matriculas/lote',()=>{if(!selected.size)throw Error('Selecione pelo menos um aluno.');return {codperiodo:period.value(),idturma:classroom.value(),alunos:[...selected.keys()],...payment.data()};},async r=>{selected.clear();await enrollmentList();root.insertBefore(message(r.total+' aluno(s) matriculado(s) com sucesso. Contratos e parcelas gerados.'),root.children[1]);},'Confirmar matrícula dos selecionados');paint();await load();
   }
+  function meetingEditor(text){
+    const editor=h('div',undefined,'erp-meeting-editor');
+    editor.contentEditable='true';editor.setAttribute('role','textbox');
+    editor.setAttribute('aria-label','Corpo do atendimento');editor.setAttribute('aria-multiline','true');
+    editor.spellcheck=true;
+    if(text)editor.append(...window.EDERPContractDocument.render(text,'html').childNodes);
+    const tools=h('div',undefined,'erp-meeting-format');
+    tools.setAttribute('role','group');tools.setAttribute('aria-label','Formatação do texto');
+    let savedSelection=null;
+    function selection(){
+      const current=window.getSelection();
+      const range=current?.rangeCount?current.getRangeAt(0):null;
+      return range&&editor.contains(range.commonAncestorContainer)?range:null;
+    }
+    for(const name of ['keyup','pointerup','input','focusout'])editor.addEventListener(name,()=>{
+      const range=selection();if(range)savedSelection=range.cloneRange();
+    });
+    for(const [label,tag] of [['Negrito','strong'],['Itálico','em'],['Sublinhado','u']]){
+      const control=button(label,()=>{
+        const range=selection()||savedSelection;
+        if(!range||range.collapsed||!editor.contains(range.commonAncestorContainer))return;
+        const format=h(tag);format.append(range.extractContents());range.insertNode(format);
+        editor.focus();
+        range.selectNodeContents(format);
+        const current=window.getSelection();current.removeAllRanges();current.addRange(range);savedSelection=range.cloneRange();
+      },true);
+      control.addEventListener('pointerdown',event=>event.preventDefault());tools.append(control);
+    }
+    editor.addEventListener('drop',event=>event.preventDefault());
+    editor.addEventListener('paste',event=>{
+      event.preventDefault();
+      const range=selection();if(!range)return;
+      const content=document.createTextNode(event.clipboardData.getData('text/plain'));
+      range.deleteContents();range.insertNode(content);range.setStartAfter(content);range.collapse(true);
+      const current=window.getSelection();current.removeAllRanges();current.addRange(range);
+    });
+    return {editor,tools};
+  }
+
+  function downloadMeeting(record){
+    const file=document.implementation.createHTMLDocument(record.titulo);
+    file.documentElement.lang='pt-BR';
+    const charset=file.createElement('meta');charset.charset='UTF-8';file.head.prepend(charset);
+    const styles=file.createElement('style');
+    styles.textContent='body{margin:40px auto;max-width:760px;padding:0 24px;font:16px/1.6 system-ui,sans-serif;color:#18252a}h1{overflow-wrap:anywhere;font-size:22px}article{white-space:pre-wrap;overflow-wrap:anywhere}';
+    file.head.append(styles);
+    const title=file.createElement('h1');title.textContent=record.titulo;
+    const article=file.createElement('article');
+    article.append(...window.EDERPContractDocument.render(record.texto,'html').childNodes);
+    file.body.append(title,article);
+    const blob=new Blob(['<!doctype html>'+file.documentElement.outerHTML],{type:'text/html;charset=utf-8'});
+    const href=URL.createObjectURL(blob),download=h('a');download.href=href;download.download=record.titulo+'.html';
+    document.body.append(download);download.click();download.remove();setTimeout(()=>URL.revokeObjectURL(href),60000);
+  }
+
+  async function meetingRecords(container,student,initial=null){
+    const base='atendimentos/alunos/'+student;
+    const header=h('header',undefined,'erp-page-heading'),results=h('div');
+    header.append(h('h2','Atendimentos'));
+    container.replaceChildren(header,results);
+    let today='',page=1,serial=0;
+    const create=button('Novo atendimento',()=>edit(null));header.append(create);create.disabled=true;
+    async function load(target=1,cached=null){
+      const turn=++serial;
+      results.replaceChildren(message('Carregando atendimentos...'));
+      try{
+        const data=cached??await api(base+'?page='+target);
+        if(turn!==serial||!container.isConnected)return;
+        today=data.hoje;page=data.page;create.disabled=false;
+        results.replaceChildren();
+        if(!data.items.length)results.append(h('p','Nenhum atendimento registrado para este aluno.'));
+        for(const row of data.items){
+          const item=h('article',undefined,'ederp-card erp-meeting-item');
+          const open=button(row.titulo,()=>openRecord(row.idatendimento),true);open.classList.add('erp-meeting-open');
+          item.append(open,h('p',date(row.data_atendimento)+' · '+row.periodo_snapshot+' · '+row.turma_snapshot));
+          results.append(item);
+        }
+        if(page>1||data.more){
+          const pager=h('nav',undefined,'ederp-tools erp-pagination');
+          const back=button('Anterior',()=>load(page-1),true),next=button('Próxima',()=>load(page+1),true);
+          back.disabled=page<=1;next.disabled=!data.more;pager.append(back,h('span','Página '+page),next);results.append(pager);
+        }
+      }catch(error){if(turn===serial)results.replaceChildren(message(error.message,true));}
+    }
+    async function openRecord(id){
+      const turn=++serial;results.replaceChildren(message('Carregando documento...'));
+      try{
+        const row=await api(base+'/'+id);
+        if(turn!==serial||!container.isConnected)return;
+        const doc=card(row.titulo);doc.classList.add('erp-meeting-page');
+        const tools=h('div',undefined,'ederp-tools');
+        tools.append(button('Voltar aos atendimentos',()=>load(page),true),button('Editar atendimento',()=>edit(row)),
+          button('Baixar documento',()=>downloadMeeting(row),true));
+        doc.append(h('p','RA '+row.ra_snapshot+' · '+row.nome_snapshot+' · '+date(row.data_atendimento)+' · '+row.periodo_snapshot+' · '+row.turma_snapshot));
+        const body=window.EDERPContractDocument.render(row.texto,'html');body.classList.add('erp-meeting-body');
+        doc.append(tools,body);results.replaceChildren(doc);
+      }catch(error){if(turn===serial)results.replaceChildren(message(error.message,true),button('Voltar aos atendimentos',()=>load(page),true));}
+    }
+    function edit(row){
+      serial++;
+      const content=card(row?.titulo||'Novo atendimento'),form=h('form',undefined,'ederp-form erp-meeting-form');
+      const attended=input('data_atendimento','Data do atendimento','date',row?.data_atendimento||today);
+      const rich=meetingEditor(row?.texto);
+      form.dataset.modalInline='1';
+      form.append(attended.node,rich.tools,rich.editor,button('Cancelar',()=>row?openRecord(row.idatendimento):load(page),true));
+      content.classList.add('erp-meeting-page');content.append(form);results.replaceChildren(content);
+      bind(form,base+(row?'/'+row.idatendimento:''),()=>({
+        data_atendimento:attended.input.value,texto:rich.editor.innerHTML,...(row?{versao:row.versao}:{})
+      }),saved=>openRecord(saved.idatendimento),'Salvar atendimento');
+      attended.input.focus();
+    }
+    await load(1,initial);
+  }
+
+  async function meetingDirectory(){
+    if(!caps.meetings)return;
+    if(studentId){
+      const data=await api('atendimentos/alunos/'+studentId);
+      root.replaceChildren(backLink('Voltar a atendimentos','atendimentos'),h('h1',data.aluno.nome),h('p','RA '+data.aluno.ra));
+      const section=h('section');root.append(section);return meetingRecords(section,studentId,data);
+    }
+    root.replaceChildren(h('h1','Atendimentos'));
+    const form=h('form',undefined,'ederp-tools'),search=input('search','Buscar aluno por nome ou RA','search','',false);
+    const submit=h('button','Buscar');submit.type='submit';form.append(search.node,submit);
+    const results=h('div');root.append(form,results);let serial=0;
+    async function load(page=1){
+      const turn=++serial;results.replaceChildren(message('Buscando alunos...'));
+      try{
+        const data=await api('atendimentos/alunos?'+new URLSearchParams({search:search.input.value,page}));
+        if(turn!==serial)return;
+        const name=(value,row)=>{
+          const anchor=h('a',value,'erp-record-link');anchor.href=url('atendimentos',{aluno:row.idaluno});return anchor;
+        };
+        results.replaceChildren(table(data.items,[['ra','RA'],['nome','Aluno',name]]));
+        if(page>1||data.more){
+          const pager=h('nav',undefined,'ederp-tools erp-pagination');
+          const prev=button('Anterior',()=>load(page-1),true),next=button('Próxima',()=>load(page+1),true);
+          prev.disabled=page<=1;next.disabled=!data.more;pager.append(prev,h('span','Página '+page),next);results.append(pager);
+        }
+      }catch(error){if(turn===serial)results.replaceChildren(message(error.message,true));}
+    }
+    form.onsubmit=event=>{event.preventDefault();load();};
+    await load();
+  }
   window.EDERPContractDiscounts={open:discountContracts};if(root.hasAttribute('data-erp-contracts'))return;
-  Promise.resolve(screen==='alunos'?students():screen==='pessoas'?people():screen==='matriculas'?enrollment():screen==='rematriculas'?offers():screen==='configuracoes'?settings():screen==='professores'?window.EDERPCurriculum.view(root,'professores'):academic()).catch(e=>root.replaceChildren(message(e.message,true),link('Voltar aos alunos','alunos')));
+  Promise.resolve(screen==='alunos'?students():screen==='atendimentos'?meetingDirectory():screen==='pessoas'?people():screen==='matriculas'?enrollment():screen==='rematriculas'?offers():screen==='configuracoes'?settings():screen==='professores'?window.EDERPCurriculum.view(root,'professores'):academic()).catch(e=>root.replaceChildren(message(e.message,true),link('Voltar aos alunos','alunos')));
 })();
