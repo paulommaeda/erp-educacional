@@ -81,7 +81,7 @@ final class AutomaticSignatures
                 $changed=$this->db->query("UPDATE $table c SET assinatura_auto_apos=UTC_TIMESTAMP(),assinatura_auto_erro=NULL
                     WHERE c.idcontrato=%d AND c.codcoligada=%d AND c.status='ativo' AND c.assinado_em IS NULL
                     AND c.excluido_em IS NULL AND c.assinatura_auto_apos IS NULL
-                    AND NOT EXISTS (SELECT 1 FROM $attempts e WHERE e.idcontrato=c.idcontrato)",[$id,Coligadas::current()]);
+                    AND NOT EXISTS (SELECT 1 FROM $attempts e WHERE e.idcontrato=c.idcontrato AND e.idaditivo IS NULL)",[$id,Coligadas::current()]);
                 if(!$changed)continue;
                 $queued++;
                 $this->db->audit('contratos',$id,'enfileirar_assinatura_documentos',null,['idmatricula'=>$row['idmatricula']],$key);
@@ -117,7 +117,7 @@ final class AutomaticSignatures
             AND m.status IN ".EnrollmentStatus::sql()." AND c.status='ativo' AND c.assinado_em IS NULL AND c.excluido_em IS NULL
             AND c.assinatura_auto_apos IS NULL AND TRIM(c.termo_snapshot)<>'' AND c.termo_snapshot<>%s
             AND EXISTS (SELECT 1 FROM $docs d WHERE d.idaluno=a.idaluno AND d.ativo_unico=1 AND d.status='aprovado')
-            AND NOT EXISTS (SELECT 1 FROM $attempts e WHERE e.idcontrato=c.idcontrato)
+            AND NOT EXISTS (SELECT 1 FROM $attempts e WHERE e.idcontrato=c.idcontrato AND e.idaditivo IS NULL)
             AND $filter ORDER BY c.idcontrato LIMIT %d",[Coligadas::current(),ContractSignatures::PLACEHOLDER,...$args,$limit]);
     }
 

@@ -69,7 +69,7 @@ final class Contracts
         if($signatureState!==null){
             $s=$this->db->table('assinatura_envios');
             $from.=" LEFT JOIN $s s ON s.idenvio=(SELECT latest.idenvio FROM $s latest
-                WHERE latest.idcontrato=c.idcontrato AND latest.codcoligada=c.codcoligada ORDER BY latest.revisao DESC LIMIT 1)";
+                WHERE latest.idcontrato=c.idcontrato AND latest.codcoligada=c.codcoligada AND latest.idaditivo IS NULL ORDER BY latest.revisao DESC LIMIT 1)";
         }
         $from.=' WHERE c.codcoligada=%d AND c.excluido_em IS NULL';$args=[Coligadas::current()];
         if($period){$from.=' AND m.codperiodo=%d';$args[]=$period;}
@@ -195,6 +195,11 @@ final class Contracts
         return $this->db->atomic(fn()=>$this->ops->run($key,'excluir_contrato',['idcontrato'=>$id]+$data,function()use($id,$reason,$version,$key){
             $c=$this->contract($id,true);if((int)$c['versao']!==$version)throw new RuleViolation('Contrato alterado. Atualize a tela.');
             if($this->db->row('SELECT l.idlancamento FROM '.$this->db->table('lancamentos').' l JOIN '.$this->db->table('parcelas').' p ON p.idparcela=l.idparcela WHERE p.idcontrato=%d AND l.excluido_em IS NULL LIMIT 1 FOR UPDATE',[$id]))throw new RuleViolation('Exclua primeiro os lançamentos deste contrato na Gestão financeira. Há lançamentos vinculados ainda disponíveis.');
+            $signatures=$this->db->table('assinatura_envios');$addenda=$this->db->table('contrato_aditivos');
+            if($this->db->row("SELECT idaditivo FROM $addenda WHERE idcontrato=%d AND assinado_em IS NOT NULL LIMIT 1",[$id])
+                ||$this->db->row("SELECT idenvio FROM $signatures WHERE idcontrato=%d AND idaditivo IS NOT NULL
+                    AND situacao IN ('preparado','draft','sent','viewed','signed') LIMIT 1",[$id]))
+                throw new RuleViolation('Este contrato tem aditivo assinado ou com assinatura em aberto. Confira os termos aditivos antes de excluir.');
             $this->db->update('contratos',$id,['status'=>'cancelado','excluido_em'=>gmdate('Y-m-d H:i:s'),'excluido_por_wp_user_id'=>get_current_user_id(),'motivo_exclusao'=>$reason]);
             $this->db->audit('contratos',$id,'excluir',$c,$this->db->get('contratos',$id),$key);return ['excluido'=>true,'idcontrato'=>(string)$id];
         }));

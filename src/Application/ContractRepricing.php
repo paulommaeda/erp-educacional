@@ -94,7 +94,7 @@ final class ContractRepricing
         $signed=ContractText::signed($contract);
         if($planId!==null)ContractText::requireEditable($contract);
         $signatures=$this->db->table('assinatura_envios');
-        if(!$signed&&$this->db->row("SELECT idenvio FROM $signatures WHERE idcontrato=%d AND situacao IN ('preparado','draft','sent','viewed','signed') LIMIT 1 FOR UPDATE",[$id])){
+        if(!$signed&&$this->db->row("SELECT idenvio FROM $signatures WHERE idcontrato=%d AND idaditivo IS NULL AND situacao IN ('preparado','draft','sent','viewed','signed') LIMIT 1 FOR UPDATE",[$id])){
             throw new RuleViolation('Confira ou encerre o envio para assinatura antes de regerar o contrato.');
         }
         $generated=(bool)$contract['parcelas_geradas'];

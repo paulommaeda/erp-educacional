@@ -140,7 +140,7 @@ final class Scholarships
         if($different){$this->db->update('lancamentos',(int)$title['idlancamento'],$changes);$this->db->audit('lancamentos',(int)$title['idlancamento'],'recalcular_bolsas',$title,$this->db->get('lancamentos',(int)$title['idlancamento']),$key);}if($parcelChanged){$this->db->update('parcelas',(int)$p['idparcela'],$parcelValues);$this->db->audit('parcelas',(int)$p['idparcela'],'recalcular_bolsas',$p,$this->db->get('parcelas',(int)$p['idparcela']),$key);}return true;
     }
     /** The agreed contract plan, before generating charges; also used by contract shortcodes. */
-    public function plannedInstallments(array $c,bool $lock=false):array
+    public function plannedInstallments(array $c,bool $lock=false,bool $includeBenefits=false):array
     {
         $count=(int)$c['quantidade_parcelas'];$newPricing=$c['mensalidade_base_total']!==null;
         $base=Money::split(Money::positive($c['mensalidade_base_total']??$c['valor_original_total']),$count);
@@ -151,6 +151,7 @@ final class Scholarships
             if(!$newPricing&&$discount>$base[$i])throw new RuleViolation('Os descontos superam o valor da parcela do contrato.');
             $quote=$newPricing?ScholarshipPricing::quote($base[$i],$discount,Money::cents($c['pontualidade_snapshot']),$this->activeRules($rows,$i+1)):['original'=>$base[$i],'desconto'=>$discount,'liquido'=>$base[$i]-$discount];
             $out[]=['numero'=>$i+1,'valor_original'=>Money::format($quote['original']),'desconto_incondicional'=>Money::format($quote['desconto']),'valor_liquido'=>Money::format($quote['liquido'])];
+            if($includeBenefits)$out[$i]['bolsas_json']=wp_json_encode($quote['aplicacoes']??[]);
         }
         return $out;
     }

@@ -29,7 +29,7 @@ final class ContractPdf
             $footerHeight=25+count($footer)*11;$bottom=$footerHeight+11;
             $pdf->loadHtml(self::document($contract,$school,$image,$bottom),'UTF-8');$pdf->render();
             $number=(string)($contract['assinatura_numero_snapshot']?:$contract['numero']);
-            $pdf->addInfo('Title','Contrato '.$number);$pdf->addInfo('Author',(string)($school['nome']??''));$pdf->addInfo('Creator','ERP Educacional');
+            $pdf->addInfo('Title',(($contract['tipo_documento']??'')==='aditivo'?'Termo aditivo ':'Contrato ').$number);$pdf->addInfo('Author',(string)($school['nome']??''));$pdf->addInfo('Creator','ERP Educacional');
             $pdf->getCanvas()->page_script(static function(int $page,int $total,$canvas,FontMetrics $fm)use($footer,$footerHeight,$font){
                 $width=$canvas->get_width();$height=$canvas->get_height();$left=14.17;$right=$width-$left;$top=$height-$footerHeight;
                 $label='Página: '.$page.' de '.$total;$labelWidth=$fm->getTextWidth($label,$font,8);$x=$right-$labelWidth;

@@ -1,4 +1,8 @@
-# ERP Educacional - 0.19.89
+# ERP Educacional - 0.19.90
+
+Em **Contratos**, abra o contrato do aluno, selecione **Termos aditivos** e confira o documento preenchido antes de enviar para assinatura. Acesse **Modelos de aditivo** para configurar textos reutilizáveis e consultar os shortcodes. O valor líquido usa os descontos incondicionais e as bolsas, sem abater a pontualidade. Cada aditivo tem um PDF e uma assinatura próprios.
+
+Em **Atendimentos**, busque o aluno por nome ou RA. A aba também está disponível na ficha do aluno para perfis autorizados. Informe a data e escreva a pauta, a transcrição ou o registro. O ERP identifica o período e a turma na data informada e gera o título e o nome do arquivo. O acesso é da Coordenação, da Orientação e dos administradores.
 
 Em **Alunos**, clique no nome para abrir a ficha. No cabeçalho, o administrador pode alterar o tipo entre **Regular** e **AEE** em **Editar cadastro**. A cor suave que destaca a linha e o cabeçalho dos alunos AEE é definida em **Configurações → Colégio e cores → Destaque para alunos AEE**.
 

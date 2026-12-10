@@ -4776,7 +4776,8 @@
       "whatsapp_tentativas": "int unsigned NOT NULL DEFAULT 0",
       "criado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
       "atualizado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
-      "versao": "bigint(20) unsigned NOT NULL DEFAULT 1"
+      "versao": "bigint(20) unsigned NOT NULL DEFAULT 1",
+      "idaditivo": "bigint(20) unsigned DEFAULT NULL"
     },
     "unique": [
       [
@@ -4802,6 +4803,11 @@
         "codcoligada",
         "whatsapp_situacao",
         "whatsapp_tentar_em"
+      ],
+      [
+        "codcoligada",
+        "idaditivo",
+        "revisao"
       ]
     ],
     "fks": [
@@ -4823,6 +4829,17 @@
         "references": [
           "codcoligada",
           "idcontrato"
+        ]
+      },
+      {
+        "columns": [
+          "codcoligada",
+          "idaditivo"
+        ],
+        "target": "contrato_aditivos",
+        "references": [
+          "codcoligada",
+          "idaditivo"
         ]
       }
     ]
@@ -5224,6 +5241,183 @@
         "references": [
           "codcoligada",
           "idpedido"
+        ]
+      }
+    ]
+  },
+  "modelos_aditivo": {
+    "pk": [
+      "idmodelo_aditivo"
+    ],
+    "columns": {
+      "idmodelo_aditivo": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+      "codcoligada": "bigint(20) unsigned NOT NULL",
+      "nome": "varchar(191) NOT NULL",
+      "texto": "longtext NOT NULL",
+      "formato_texto": "varchar(10) NOT NULL DEFAULT 'texto'",
+      "ativo": "tinyint(1) NOT NULL DEFAULT 1",
+      "criado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "atualizado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "versao": "bigint(20) unsigned NOT NULL DEFAULT 1"
+    },
+    "unique": [
+      [
+        "codcoligada",
+        "idmodelo_aditivo"
+      ]
+    ],
+    "indexes": [
+      [
+        "codcoligada",
+        "ativo",
+        "nome"
+      ]
+    ],
+    "fks": [
+      {
+        "columns": [
+          "codcoligada"
+        ],
+        "target": "coligadas",
+        "references": [
+          "codcoligada"
+        ]
+      }
+    ]
+  },
+  "contrato_aditivos": {
+    "pk": [
+      "idaditivo"
+    ],
+    "columns": {
+      "idaditivo": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+      "codcoligada": "bigint(20) unsigned NOT NULL",
+      "idcontrato": "bigint(20) unsigned NOT NULL",
+      "idmodelo_aditivo": "bigint(20) unsigned DEFAULT NULL",
+      "codpessoa_rf_atual": "bigint(20) unsigned NOT NULL",
+      "texto": "longtext NOT NULL",
+      "formato_texto": "varchar(10) NOT NULL DEFAULT 'texto'",
+      "contrato_numero_snapshot": "varchar(100) NOT NULL",
+      "termo_snapshot": "longtext NOT NULL",
+      "financeiro_hash": "char(64) NOT NULL",
+      "assinado_em": "datetime DEFAULT NULL",
+      "assinado_por_nome": "varchar(191) DEFAULT NULL",
+      "assinatura_texto_hash": "char(64) DEFAULT NULL",
+      "autor_wp_user_id": "bigint(20) unsigned NOT NULL",
+      "criado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "atualizado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "versao": "bigint(20) unsigned NOT NULL DEFAULT 1"
+    },
+    "unique": [
+      [
+        "codcoligada",
+        "idaditivo"
+      ]
+    ],
+    "indexes": [
+      [
+        "codcoligada",
+        "idcontrato",
+        "idaditivo"
+      ]
+    ],
+    "fks": [
+      {
+        "columns": [
+          "codcoligada"
+        ],
+        "target": "coligadas",
+        "references": [
+          "codcoligada"
+        ]
+      },
+      {
+        "columns": [
+          "codcoligada",
+          "idcontrato"
+        ],
+        "target": "contratos",
+        "references": [
+          "codcoligada",
+          "idcontrato"
+        ]
+      },
+      {
+        "columns": [
+          "codcoligada",
+          "idmodelo_aditivo"
+        ],
+        "target": "modelos_aditivo",
+        "references": [
+          "codcoligada",
+          "idmodelo_aditivo"
+        ]
+      },
+      {
+        "columns": [
+          "codpessoa_rf_atual"
+        ],
+        "target": "pessoas",
+        "references": [
+          "codpessoa"
+        ]
+      }
+    ]
+  },
+  "aluno_atendimentos": {
+    "pk": [
+      "idatendimento"
+    ],
+    "columns": {
+      "idatendimento": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+      "codcoligada": "bigint(20) unsigned NOT NULL",
+      "idaluno": "bigint(20) unsigned NOT NULL",
+      "data_atendimento": "date NOT NULL",
+      "ra_snapshot": "varchar(40) NOT NULL",
+      "nome_snapshot": "varchar(191) NOT NULL",
+      "periodo_snapshot": "varchar(100) NOT NULL",
+      "turma_snapshot": "varchar(191) NOT NULL",
+      "titulo": "varchar(550) NOT NULL",
+      "texto": "longtext NOT NULL",
+      "autor_wp_user_id": "bigint(20) unsigned NOT NULL",
+      "editor_wp_user_id": "bigint(20) unsigned NOT NULL",
+      "criado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "atualizado_em": "datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+      "versao": "bigint(20) unsigned NOT NULL DEFAULT 1"
+    },
+    "unique": [
+      [
+        "codcoligada",
+        "idatendimento"
+      ]
+    ],
+    "indexes": [
+      [
+        "codcoligada",
+        "idaluno",
+        "data_atendimento",
+        "idatendimento"
+      ]
+    ],
+    "fks": [
+      {
+        "columns": [
+          "codcoligada"
+        ],
+        "target": "coligadas",
+        "references": [
+          "codcoligada"
+        ]
+      },
+      {
+        "columns": [
+          "codcoligada",
+          "idaluno"
+        ],
+        "target": "alunos",
+        "references": [
+          "codcoligada",
+          "idaluno"
         ]
       }
     ]
