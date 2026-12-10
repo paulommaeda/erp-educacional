@@ -81,6 +81,7 @@ final class Controller
         $this->route('/modelos-aditivo/'.$id,'POST',$manageSignatures,fn($r)=>$addenda->saveModel((int)$r['id'],$this->payload($r),$this->key($r)));
         $meetings=new \EducacionalERP\Application\StudentMeetings($this->db);
         $meetingAccess=fn()=>\EducacionalERP\Application\StudentMeetings::allowed();
+        $this->route('/atendimentos/profissionais','GET',$meetingAccess,fn()=>$meetings->professionals());
         $this->route('/atendimentos/alunos','GET',$meetingAccess,fn($r)=>$meetings->students((string)$r->get_param('search'),(int)($r->get_param('page')?:1)));
         $meeting='/atendimentos/alunos/'.$id;
         $this->route($meeting,'GET',$meetingAccess,fn($r)=>$meetings->listing((int)$r['id'],(int)($r->get_param('page')?:1)));
@@ -88,6 +89,7 @@ final class Controller
         $meeting.='/(?P<atendimento>[1-9][0-9]{0,17})';
         $this->route($meeting,'GET',$meetingAccess,fn($r)=>$meetings->detail((int)$r['id'],(int)$r['atendimento']));
         $this->route($meeting,'POST',$meetingAccess,fn($r)=>$meetings->save((int)$r['id'],(int)$r['atendimento'],$this->payload($r),$this->key($r)));
+        $this->route($meeting.'/pdf','GET',$meetingAccess,fn($r)=>$meetings->pdf((int)$r['id'],(int)$r['atendimento']));
         $this->route($meeting.'/excluir','POST',fn()=>\EducacionalERP\Application\StudentMeetings::canDelete(),
             fn($r)=>$meetings->delete((int)$r['id'],(int)$r['atendimento'],$this->payload($r),$this->key($r)));
         $this->route('/contratos','GET',fn()=>Access::canReadContracts(),fn($r)=>$contracts->listing($r->get_query_params()));

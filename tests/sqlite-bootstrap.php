@@ -67,6 +67,12 @@ function wp_timezone(): DateTimeZone {return new DateTimeZone('UTC');}
 function get_current_user_id(): int {return $GLOBALS['test_user'];}
 function wp_set_current_user(int $id): void {$GLOBALS['test_user']=$id;}
 function get_users(array $args): array {
+ if(isset($args['role__in'])){
+  global $wpdb;
+  $rows=$wpdb->pdo->query('SELECT * FROM mock_users ORDER BY display_name')->fetchAll(PDO::FETCH_ASSOC);
+  $users=array_map(fn($row)=>new WP_User($row),$rows);
+  return array_values(array_filter($users,fn($user)=>array_intersect($args['role__in'],$user->roles)));
+ }
  if(!isset($args['meta_key']))return [(object)['ID'=>1]];
  global $wpdb;$query=$wpdb->pdo->prepare('SELECT user_id,value FROM mock_usermeta WHERE meta_key=?');$query->execute([$args['meta_key']]);$rows=$query->fetchAll(PDO::FETCH_ASSOC);
  $rows=array_values(array_filter($rows,fn($r)=>(int)json_decode($r['value'],true)<=(int)$args['meta_value']));usort($rows,fn($a,$b)=>(int)$a['value']<=>(int)$b['value']);

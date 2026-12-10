@@ -22,6 +22,7 @@ function deniedFeature(callable $action,string $description):void
     throw new RuntimeException($description);
 }
 function featureKey():string {return bin2hex(random_bytes(16));}
+function get_attached_file(int $id):string {return dirname(__DIR__).'/assets/brand/journey.png';}
 function home_url(string $path='/'):string {return 'https://erp.example.test'.$path;}
 function wp_salt($scheme):string {return 'fixture-'.$scheme;}
 function wp_remote_retrieve_response_code($value):int {return $value['code'];}
@@ -146,4 +147,29 @@ wp_set_current_user(1);
 MenuPolicy::save(['role'=>'erp_coordenacao','menus'=>['chat'],'acessar_atendimentos'=>false,'excluir_atendimentos'=>true]);
 wp_set_current_user($coordinator);
 checkFeature(!MenuPolicy::can('atendimentos')&&!StudentMeetings::canDelete(),'revogação da área também desativa exclusão');
+wp_set_current_user(1);
+$internRole=MenuPolicy::create(['nome'=>'Estágio de teste']);
+MenuPolicy::save(['role'=>$internRole['slug'],'menus'=>[],'acessar_atendimentos'=>true]);
+$intern=wp_insert_user(['user_login'=>'estagio1','display_name'=>'Estagiário Teste','role'=>$internRole['slug']]);
+wp_insert_user(['ID'=>$counselor,'user_login'=>'orientacao1','display_name'=>'Orientadora Teste']);
+update_option(SchoolIdentity::option(),['nome'=>'Colégio Teste','logo_id'=>77,'rua'=>'Rua de Teste','numero'=>'25','email'=>'secretaria@example.test']);
+wp_set_current_user($intern);
+$staff=$meeting->professionals();
+checkFeature(count($staff['items'])===2&&in_array($counselor,array_column($staff['items'],'id'),true)
+    &&!in_array($intern,array_column($staff['items'],'id'),true),'seletor só oferece coordenação e orientação');
+$input=['data_atendimento'=>'2027-02-10','texto'=>'<h2>Pauta de acompanhamento</h2><p>Texto do atendimento.</p>'];
+deniedFeature(fn()=>$meeting->save($student,null,$input+['realizado_por_wp_user_id'=>$intern],featureKey()),'quem digita não pode se atribuir se não estiver na equipe elegível');
+$delegated=(int)$meeting->save($student,null,$input+['realizado_por_wp_user_id'=>$counselor],featureKey())['idatendimento'];
+$delegatedRecord=$meeting->detail($student,$delegated);
+checkFeature((int)$delegatedRecord['autor_wp_user_id']===$intern&&(int)$delegatedRecord['realizado_por_wp_user_id']===$counselor
+    &&$delegatedRecord['realizado_por_nome']==='Orientadora Teste','registra quem digitou e quem realizou separadamente');
+wp_insert_user(['ID'=>$counselor,'user_login'=>'orientacao1','display_name'=>'Outro Nome']);
+checkFeature($meeting->detail($student,$delegated)['realizado_por_nome']==='Orientadora Teste','nome do profissional permanece como registrado');
+$pdf=$meeting->pdf($student,$delegated);
+$bytes=base64_decode($pdf['conteudo'],true);
+checkFeature($pdf['mime']==='application/pdf'&&$pdf['nome']===$delegatedRecord['titulo'].'.pdf'
+    &&str_starts_with($bytes,'%PDF-'),'download retorna PDF nomeado pelo atendimento');
+if(isset($argv[1]))file_put_contents($argv[1],$bytes);
+wp_set_current_user($guardian);
+deniedFeature(fn()=>$meeting->pdf($student,$delegated),'download respeita o mesmo acesso da ficha do atendimento');
 echo "CONTRACT_ADDENDA_MEETINGS_OK\n";

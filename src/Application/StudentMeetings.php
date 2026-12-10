@@ -5,17 +5,19 @@ namespace EducacionalERP\Application;
 
 use EducacionalERP\Domain\{ContractMarkup,EnrollmentStatus,Input,RuleViolation,Store};
 use EducacionalERP\Infrastructure\WordPress\Access;
+use EducacionalERP\Infrastructure\Pdf\ContractPdf;
 
 final class StudentMeetings
 {
     public function __construct(private Store $db) {}
 
     public const ROLE_OPTION='ederp_meeting_permissions';
+    private const PROFESSIONAL_ROLES=['erp_coordenacao','erp_orientacao'];
 
     public static function rolePermissions(string $role,array $configured):array
     {
         return (is_array($configured[$role]??null)?$configured[$role]:[])+[
-            'acessar_atendimentos'=>in_array($role,['administrator','erp_coordenacao','erp_orientacao'],true),
+            'acessar_atendimentos'=>$role==='administrator'||in_array($role,self::PROFESSIONAL_ROLES,true),
             'excluir_atendimentos'=>$role==='administrator'
         ];
     }
@@ -83,6 +85,30 @@ final class StudentMeetings
         return ['aluno'=>$student,'items'=>$items,'page'=>$page,'more'=>count($rows)>20,'hoje'=>Input::today()];
     }
 
+    public function professionals():array
+    {
+        $this->requireAccess();
+        $users=get_users(['role__in'=>self::PROFESSIONAL_ROLES,'fields'=>['ID','display_name','user_login'],'orderby'=>'display_name']);
+        return ['items'=>array_map(fn($user)=>['id'=>(int)$user->ID,'nome'=>self::userName($user)],$users),
+            'atual'=>get_current_user_id()];
+    }
+
+    private static function userName(object $user):string
+    {
+        return trim((string)$user->display_name)!==''?(string)$user->display_name:(string)$user->user_login;
+    }
+
+    private function professional(array $data,?array $before,int $actor):array
+    {
+        if($before&&!array_key_exists('realizado_por_wp_user_id',$data))return [];
+        $id=Input::id($data['realizado_por_wp_user_id']??$actor);
+        if($before&&(int)$before['realizado_por_wp_user_id']===$id)return [];
+        $user=get_userdata($id);
+        if(!$user||!array_intersect($user->roles,self::PROFESSIONAL_ROLES))
+            throw new RuleViolation('Selecione quem realizou o atendimento entre Coordenação e Orientação.');
+        return ['realizado_por_wp_user_id'=>$id,'realizado_por_nome'=>mb_substr(self::userName($user),0,191)];
+    }
+
     private function record(int $student,int $id,bool $lock=false):array
     {
         $record=$this->db->get('aluno_atendimentos',$id,$lock);
@@ -94,13 +120,27 @@ final class StudentMeetings
     public function detail(int $student,int $id):array
     {
         $this->requireAccess();
-        return $this->withClass($this->student($student),$this->record($student,$id));
+        $record=$this->withClass($this->student($student),$this->record($student,$id));
+        if(!$record['realizado_por_nome']){
+            $author=get_userdata((int)$record['autor_wp_user_id']);
+            $record['realizado_por_nome']=$author?self::userName($author):'Usuário '.$record['autor_wp_user_id'];
+        }
+        return $record;
+    }
+
+    public function pdf(int $student,int $id):array
+    {
+        $record=$this->detail($student,$id);
+        $school=ContractPrint::school($this->db,(int)$record['codcoligada']);
+        $document=['numero'=>$record['titulo'],'assinatura_numero_snapshot'=>null,'tipo_documento'=>'atendimento',
+            'formato_texto'=>'html','termo_snapshot'=>$record['texto'],'atendimento'=>$record];
+        return ['nome'=>$record['titulo'].'.pdf','mime'=>'application/pdf','conteudo'=>base64_encode(ContractPdf::render($document,$school))];
     }
 
     public function save(int $student,?int $id,array $data,string $key):array
     {
         $this->requireAccess();
-        if(array_diff(array_keys($data),['data_atendimento','texto','versao']))throw new RuleViolation('Preencha somente a data e o corpo do atendimento.');
+        if(array_diff(array_keys($data),['data_atendimento','texto','realizado_por_wp_user_id','versao']))throw new RuleViolation('Dados do atendimento inválidos.');
         $date=Input::date($data['data_atendimento']??null);
         $source=$data['texto']??null;
         if(!is_string($source)||trim($source)===''||strlen($source)>40000||!preg_match('//u',$source))
@@ -115,12 +155,12 @@ final class StudentMeetings
                 if($before&&(int)$before['versao']!==Input::id($data['versao']??null))
                     throw new RuleViolation('O atendimento mudou. Reabra a versão recente antes de editar.');
                 $actor=get_current_user_id();
-                $fields=['texto'=>$body,'data_atendimento'=>$date,'editor_wp_user_id'=>$actor];
+                $fields=['texto'=>$body,'data_atendimento'=>$date,'editor_wp_user_id'=>$actor]+$this->professional($data,$before,$actor);
                 if(!$before||$before['turma_snapshot']==='SEM TURMA'||$before['data_atendimento']!==$date)$fields+=$this->identity($pupil,$date,$before);
                 if($id)$this->db->update('aluno_atendimentos',$id,$fields);
                 else $id=$this->db->insert('aluno_atendimentos',$fields+['idaluno'=>$student,'autor_wp_user_id'=>$actor]);
                 // The written notes are kept in the document, outside the general audit trail.
-                $this->db->audit('aluno_atendimentos',$id,$before?'editar':'criar',null,['idaluno'=>$student,'data_atendimento'=>$date],$key);
+                $this->db->audit('aluno_atendimentos',$id,$before?'editar':'criar',null,['idaluno'=>$student,'data_atendimento'=>$date,'realizado_por_wp_user_id'=>$fields['realizado_por_wp_user_id']??$before['realizado_por_wp_user_id']??null],$key);
                 return ['idatendimento'=>$id];
             }
         ));

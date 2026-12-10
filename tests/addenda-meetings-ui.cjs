@@ -56,10 +56,14 @@ async function meetingFlow(){
     url:'https://school.test/portal?erp_tela=atendimentos&aluno=20',runScripts:'outside-only',
   });
   const w=dom.window,d=w.document,posts=[];let saved=false,removed=false,configuration=null,html='';
-  const row={idatendimento:1,versao:'2',titulo:'0020-ALUNO TESTE-100227-2027-6º ANO',data_atendimento:'2027-02-10',
+  const row={idatendimento:1,versao:'2',realizado_por_nome:'COORDENADORA TESTE',titulo:'0020-ALUNO TESTE-100227-2027-6º ANO',data_atendimento:'2027-02-10',
     ra_snapshot:'0020',nome_snapshot:'ALUNO TESTE',periodo_snapshot:'2027',turma_snapshot:'6º ANO',texto:'<p>Pauta registrada</p>'};
   w.EDERP={root:'https://school.test/api/',front:true,portal:'https://school.test/portal',caps:{meetings:true,deleteMeetings:true}};
   w.confirm=()=>true;
+  let filename;
+  w.URL.createObjectURL=()=> 'blob:https://school.test/meeting';
+  w.URL.revokeObjectURL=()=>{};
+  w.HTMLAnchorElement.prototype.click=function(){filename=this.download;};
   w.tinymce={get:()=>({getContent:()=>html})};
   w.wp={editor:{initialize(id,settings){
     assert.ok(d.getElementById(id));
@@ -70,7 +74,9 @@ async function meetingFlow(){
     const data=request?.body&&JSON.parse(request.body);
     const path=new URL(raw).pathname;
     if(data){posts.push({path,data});saved=!path.endsWith('/excluir');}
-    const result=data?{idatendimento:1,excluido:!saved}:path.endsWith('/20/1')?row:{aluno:{nome:'ALUNO TESTE',ra:'0020'},items:saved?[row]:[],hoje:'2027-02-10',page:1};
+    const result=path.endsWith('/profissionais')?{atual:20,items:[{id:23,nome:'COORDENADORA TESTE'}]}
+      :path.endsWith('/pdf')?{mime:'application/pdf',nome:'atendimento.pdf',conteudo:w.btoa('%PDF-1.7')}
+      :data?{idatendimento:1,excluido:!saved}:path.endsWith('/20/1')?row:{aluno:{nome:'ALUNO TESTE',ra:'0020'},items:saved?[row]:[],hoje:'2027-02-10',page:1};
     return {ok:true,json:async()=>result};
   };
   for(const file of ['modals.js','contract-document.js','workflow.js'])w.eval(fs.readFileSync(__dirname+'/../assets/'+file,'utf8'));
@@ -80,16 +86,21 @@ async function meetingFlow(){
   assert.equal(form.elements.data_atendimento.value,'2027-02-10');
   assert.match(configuration.tinymce.toolbar1,/formatselect.*forecolor/);
   assert.match(configuration.tinymce.toolbar2,/aligncenter.*bullist.*link/);
+  assert.equal(form.elements.realizado_por_wp_user_id.value,'');
+  form.elements.realizado_por_wp_user_id.value='23';
   html='<p><strong>Pauta registrada</strong></p>';
   form.requestSubmit();
   const open=await waitFor(()=>button(d,row.titulo));
   assert.equal(removed,true);
   assert.equal(d.querySelector('.erp-meeting-body'),null);
-  assert.deepEqual(posts[0].data,{data_atendimento:'2027-02-10',texto:html});
+  assert.deepEqual(posts[0].data,{data_atendimento:'2027-02-10',texto:html,realizado_por_wp_user_id:'23'});
   open.click();
   await waitFor(()=>d.querySelector('.erp-meeting-body'));
   assert.equal(d.querySelector('.erp-meeting-page h2').textContent,row.titulo);
   assert.equal(d.querySelector('.erp-meeting-body').textContent,'Pauta registrada');
+  assert.match(d.querySelector('.erp-meeting-page').textContent,/Atendimento realizado por: COORDENADORA TESTE/);
+  button(d,'Baixar PDF').click();
+  await waitFor(()=>filename==='atendimento.pdf');
   button(d,'Excluir atendimento').click();
   await waitFor(()=>d.body.textContent.includes('Atendimento excluído.'));
   assert.equal(posts.at(-1).path,'/api/atendimentos/alunos/20/1/excluir');

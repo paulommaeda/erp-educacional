@@ -16,7 +16,7 @@ final class ContractPdf
         if(!@mkdir($temp,0700))throw new RuleViolation('O WordPress precisa de uma pasta temporária gravável para preparar a impressão do contrato.');
         $logo=['path'=>null,'cleanup'=>[]];
         try{
-            $logo=ReceiptLogo::load($school,'o contrato');$image='';
+            $logo=ReceiptLogo::load($school,($contract['tipo_documento']??'')==='atendimento'?'o atendimento':'o contrato');$image='';
             if($logo['path']){
                 $mime=getimagesize($logo['path'])['mime'];if($mime==='image/png'&&!extension_loaded('gd'))throw new RuleViolation('Habilite a extensão GD do PHP para imprimir a logo PNG no contrato.');
                 $image='data:'.$mime.';base64,'.base64_encode((string)file_get_contents($logo['path']));
@@ -29,7 +29,8 @@ final class ContractPdf
             $footerHeight=25+count($footer)*11;$bottom=$footerHeight+11;
             $pdf->loadHtml(self::document($contract,$school,$image,$bottom),'UTF-8');$pdf->render();
             $number=(string)($contract['assinatura_numero_snapshot']?:$contract['numero']);
-            $pdf->addInfo('Title',(($contract['tipo_documento']??'')==='aditivo'?'Termo aditivo ':'Contrato ').$number);$pdf->addInfo('Author',(string)($school['nome']??''));$pdf->addInfo('Creator','ERP Educacional');
+            $title=match($contract['tipo_documento']??''){'aditivo'=>'Termo aditivo '.$number,'atendimento'=>$number,default=>'Contrato '.$number};
+            $pdf->addInfo('Title',$title);$pdf->addInfo('Author',(string)($school['nome']??''));$pdf->addInfo('Creator','ERP Educacional');
             $pdf->getCanvas()->page_script(static function(int $page,int $total,$canvas,FontMetrics $fm)use($footer,$footerHeight,$font){
                 $width=$canvas->get_width();$height=$canvas->get_height();$left=14.17;$right=$width-$left;$top=$height-$footerHeight;
                 $label='Página: '.$page.' de '.$total;$labelWidth=$fm->getTextWidth($label,$font,8);$x=$right-$labelWidth;
@@ -67,11 +68,24 @@ final class ContractPdf
     private static function document(array $contract,array $school,string $image,float $bottom):string
     {
         $body=($contract['formato_texto']??'texto')==='html'?ContractMarkup::html((string)$contract['termo_snapshot']):'<pre class="legacy">'.ContractMarkup::escape((string)$contract['termo_snapshot']).'</pre>';
+        $meeting=$contract['atendimento']??null;
+        if($meeting)$body=self::meetingHeader($meeting).'<div class="meeting-body">'.$body.'</div>';
         $header=$image!==''?'<img src="'.$image.'" alt="Logo do colégio">':'<strong>'.ContractMarkup::escape((string)($school['nome']??'')).'</strong>';
         return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><style>
             @page{size:A4 portrait;margin:14.17pt 14.17pt '.$bottom.'pt}body{margin:0;color:#111;font-family:"Times New Roman",serif;font-size:9pt;line-height:1.35;word-wrap:break-word}
             .school-header{border-bottom:.5pt solid #111;padding:0 0 4pt;margin:0 0 10pt;font-family:Helvetica,sans-serif;font-size:12pt;line-height:1}
             .school-header img{width:auto;height:auto;max-width:100pt;max-height:26pt}p{margin:0 0 6pt;text-align:justify}h1{font-family:Helvetica,sans-serif;font-size:14pt;text-align:center;margin:8pt 0 12pt}h2{font-size:11pt}h3,h4,h5,h6{font-size:10pt}h1,h2,h3,h4,h5,h6{page-break-after:avoid}table{border-collapse:collapse;width:100%;margin:6pt 0}td,th{padding:4pt;vertical-align:top;word-wrap:break-word}tr{page-break-inside:avoid}thead{display:table-header-group}tfoot{display:table-footer-group}ul,ol{padding-left:20pt}blockquote{margin:6pt 18pt}pre{white-space:pre-wrap;word-wrap:break-word;font-family:inherit;font-size:inherit}.legacy{line-height:1.5;margin:0}a{color:inherit;text-decoration:underline}
+            '.($meeting?'.meeting-meta{table-layout:fixed;margin:0 0 7pt;font-family:Helvetica,sans-serif}.meeting-meta td{padding:0;vertical-align:top}.meeting-meta .meeting-id{width:77%;text-align:left;font-size:10pt;font-weight:bold}.meeting-meta .meeting-date{width:23%;text-align:right;font-size:8pt}.meeting-person{font-family:Helvetica,sans-serif;font-size:9pt;margin-bottom:12pt}.meeting-body{white-space:pre-wrap}':'').'
             </style></head><body><div class="school-header">'.$header.'</div>'.$body.'</body></html>';
+    }
+
+    private static function meetingHeader(array $meeting):string
+    {
+        $e=[ContractMarkup::class,'escape'];
+        $identity=implode(' - ',[$meeting['ra_snapshot'],$meeting['nome_snapshot'],$meeting['turma_snapshot'],$meeting['periodo_snapshot']]);
+        $date=implode('/',array_reverse(explode('-',$meeting['data_atendimento'])));
+        return '<table class="meeting-meta"><tr><td class="meeting-id">'.$e($identity).'</td>'
+            .'<td class="meeting-date"><strong>Data do atendimento</strong><br>'.$e($date).'</td></tr></table>'
+            .'<p class="meeting-person"><strong>Atendimento realizado por:</strong> '.$e($meeting['realizado_por_nome']).'</p>';
     }
 }
