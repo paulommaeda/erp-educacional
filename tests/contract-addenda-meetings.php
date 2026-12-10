@@ -121,4 +121,29 @@ deniedFeature(fn()=>Coligadas::within($company,fn()=>$meeting->detail($student,$
 wp_set_current_user($guardian);
 checkFeature(!MenuPolicy::route('/atendimentos/alunos/1','GET'),'rota de atendimentos é vedada à família');
 deniedFeature(fn()=>$meeting->detail($student,$note),'responsável não lê documentos de atendimento');
+wp_set_current_user($coordinator);
+$oldDate='2026-12-10';
+$prior=(int)$meeting->save($student,null,['data_atendimento'=>$oldDate,'texto'=>'<p>Registro reservado</p>'],featureKey())['idatendimento'];
+checkFeature(str_contains($meeting->detail($student,$prior)['titulo'],'101226-BOLSA-2027-TURMA BOLSAS'),'matrícula atual informa turma mesmo antes do início do período letivo');
+$db->update('aluno_atendimentos',$prior,['turma_snapshot'=>'SEM TURMA','titulo'=>'000009-SEM TURMA']);
+$repaired=$meeting->detail($student,$prior);
+$listings=$meeting->listing($student,1)['items'];
+checkFeature($repaired['turma_snapshot']==='TURMA BOLSAS'&&$listings[1]['titulo']===$repaired['titulo']
+    &&!array_key_exists('texto',$listings[1]),'registros antigos ganham turma e a listagem omite o texto');
+deniedFeature(fn()=>$meeting->delete($student,$prior,['versao'=>$repaired['versao']],featureKey()),'coordenação acessa mas exclusão vem desmarcada');
+
+wp_set_current_user(1);
+MenuPolicy::save(['role'=>'erp_coordenacao','menus'=>['chat'],'acessar_atendimentos'=>true,'excluir_atendimentos'=>true]);
+wp_set_current_user($coordinator);
+checkFeature(MenuPolicy::route('/atendimentos/alunos/1/1/excluir','POST'),'exclusão habilitada no perfil libera rota e ação');
+deniedFeature(fn()=>$meeting->delete($student,$prior,['versao'=>1],featureKey()),'exclusão protege versão alterada');
+$deletionKey=featureKey();
+$deletion=['versao'=>$repaired['versao']];
+checkFeature($meeting->delete($student,$prior,$deletion,$deletionKey)['excluido']
+    &&$meeting->delete($student,$prior,$deletion,$deletionKey)['excluido']
+    &&count($meeting->listing($student,1)['items'])===1,'exclusão remove apenas o atendimento selecionado e a repetição é idempotente');
+wp_set_current_user(1);
+MenuPolicy::save(['role'=>'erp_coordenacao','menus'=>['chat'],'acessar_atendimentos'=>false,'excluir_atendimentos'=>true]);
+wp_set_current_user($coordinator);
+checkFeature(!MenuPolicy::can('atendimentos')&&!StudentMeetings::canDelete(),'revogação da área também desativa exclusão');
 echo "CONTRACT_ADDENDA_MEETINGS_OK\n";

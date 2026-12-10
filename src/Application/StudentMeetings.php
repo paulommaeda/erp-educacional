@@ -10,11 +10,30 @@ final class StudentMeetings
 {
     public function __construct(private Store $db) {}
 
-    public static function allowed():bool
+    public const ROLE_OPTION='ederp_meeting_permissions';
+
+    public static function rolePermissions(string $role,array $configured):array
+    {
+        return (is_array($configured[$role]??null)?$configured[$role]:[])+[
+            'acessar_atendimentos'=>in_array($role,['administrator','erp_coordenacao','erp_orientacao'],true),
+            'excluir_atendimentos'=>$role==='administrator'
+        ];
+    }
+
+    private static function permitted(string $action):bool
     {
         if(!is_user_logged_in())return false;
-        return Access::isAdmin()||(bool)array_intersect(wp_get_current_user()->roles,['erp_coordenacao','erp_orientacao']);
+        if(Access::isAdmin())return true;
+        $configured=(array)get_option(self::ROLE_OPTION,[]);
+        foreach(wp_get_current_user()->roles as $role){
+            $permissions=self::rolePermissions($role,$configured);
+            if($permissions['acessar_atendimentos']===true&&$permissions[$action]===true)return true;
+        }
+        return false;
     }
+
+    public static function allowed():bool {return self::permitted('acessar_atendimentos');}
+    public static function canDelete():bool {return self::permitted('excluir_atendimentos');}
 
     private function requireAccess():void
     {
@@ -52,10 +71,16 @@ final class StudentMeetings
         $this->requireAccess();
         $student=$this->student($id);
         $page=max(1,min(100000,$page));$table=$this->db->table('aluno_atendimentos');
-        $rows=$this->db->rows("SELECT idatendimento,titulo,data_atendimento,periodo_snapshot,turma_snapshot FROM $table
+        $rows=$this->db->rows("SELECT idatendimento,titulo,data_atendimento,ra_snapshot,nome_snapshot,periodo_snapshot,turma_snapshot FROM $table
             WHERE codcoligada=%d AND idaluno=%d ORDER BY data_atendimento DESC,idatendimento DESC LIMIT 21 OFFSET %d",
             [Coligadas::current(),$id,($page-1)*20]);
-        return ['aluno'=>$student,'items'=>array_slice($rows,0,20),'page'=>$page,'more'=>count($rows)>20,'hoje'=>Input::today()];
+        $items=[];
+        foreach(array_slice($rows,0,20) as $row){
+            $row=$this->withClass($student,$row);
+            unset($row['ra_snapshot'],$row['nome_snapshot']);
+            $items[]=$row;
+        }
+        return ['aluno'=>$student,'items'=>$items,'page'=>$page,'more'=>count($rows)>20,'hoje'=>Input::today()];
     }
 
     private function record(int $student,int $id,bool $lock=false):array
@@ -69,8 +94,7 @@ final class StudentMeetings
     public function detail(int $student,int $id):array
     {
         $this->requireAccess();
-        $this->student($student);
-        return $this->record($student,$id);
+        return $this->withClass($this->student($student),$this->record($student,$id));
     }
 
     public function save(int $student,?int $id,array $data,string $key):array
@@ -92,7 +116,7 @@ final class StudentMeetings
                     throw new RuleViolation('O atendimento mudou. Reabra a versão recente antes de editar.');
                 $actor=get_current_user_id();
                 $fields=['texto'=>$body,'data_atendimento'=>$date,'editor_wp_user_id'=>$actor];
-                if(!$before||$before['data_atendimento']!==$date)$fields+=$this->identity($pupil,$date,$before);
+                if(!$before||$before['turma_snapshot']==='SEM TURMA'||$before['data_atendimento']!==$date)$fields+=$this->identity($pupil,$date,$before);
                 if($id)$this->db->update('aluno_atendimentos',$id,$fields);
                 else $id=$this->db->insert('aluno_atendimentos',$fields+['idaluno'=>$student,'autor_wp_user_id'=>$actor]);
                 // The written notes are kept in the document, outside the general audit trail.
@@ -102,18 +126,57 @@ final class StudentMeetings
         ));
     }
 
+    public function delete(int $student,int $id,array $data,string $key):array
+    {
+        if(!self::canDelete())throw new RuleViolation('Seu perfil não pode excluir atendimentos.');
+        if(array_keys($data)!==['versao'])throw new RuleViolation('Informe a versão do atendimento.');
+        $version=Input::id($data['versao']);
+        return $this->db->atomic(fn()=>(new Operations($this->db))->run($key,'excluir_atendimento',
+            ['idaluno'=>$student,'idatendimento'=>$id,'versao'=>$version],function()use($student,$id,$version,$key){
+                $this->student($student,true);
+                $row=$this->record($student,$id,true);
+                if((int)$row['versao']!==$version)throw new RuleViolation('O atendimento mudou. Reabra antes de excluir.');
+                $table=$this->db->table('aluno_atendimentos');
+                $this->db->audit('aluno_atendimentos',$id,'excluir',null,['idaluno'=>$student,'data_atendimento'=>$row['data_atendimento']],$key);
+                $this->db->query("DELETE FROM $table WHERE idatendimento=%d AND codcoligada=%d",[$id,Coligadas::current()]);
+                return ['excluido'=>true];
+            }
+        ));
+    }
+
+    private function withClass(array $student,array $record):array
+    {
+        if($record['turma_snapshot']!=='SEM TURMA')return $record;
+        $identity=$this->identity($student,$record['data_atendimento'],$record);
+        return $identity['turma_snapshot']==='SEM TURMA'?$record:$identity+$record;
+    }
+
     private function identity(array $student,string $date,?array $previous):array
     {
         $periods=$this->db->table('periodos_letivos');$enrollments=$this->db->table('matriculas');
         $company=Coligadas::current();
-        $enrollment=$this->db->row("SELECT m.idmatricula,m.idturma_atual,p.codigo FROM $enrollments m JOIN $periods p ON p.codperiodo=m.codperiodo
+        $open=EnrollmentStatus::sql();$current=SchoolSettings::current();$today=Input::today();
+        $enrollment=$this->db->row("SELECT m.idmatricula,m.idturma_atual,m.status,p.codigo FROM $enrollments m
+            JOIN $periods p ON p.codperiodo=m.codperiodo AND p.codcoligada=m.codcoligada
             WHERE m.codcoligada=%d AND m.idaluno=%d AND m.excluido_em IS NULL
-            AND m.status<>'cancelada' AND m.data_matricula<=%s AND p.data_inicio<=%s AND p.data_fim>=%s
-            ORDER BY CASE WHEN m.status IN ".EnrollmentStatus::sql()." THEN 0 ELSE 1 END,m.data_matricula DESC,m.idmatricula DESC LIMIT 1",
-            [$company,$student['idaluno'],$date,$date,$date]);
+            AND (m.status IN $open OR (m.status IN ('aprovado','reprovado') AND (p.codperiodo=%d OR (m.data_matricula<=%s AND p.data_inicio<=%s AND p.data_fim>=%s))))
+            ORDER BY CASE
+                WHEN m.status IN ('cursando','ativa') AND p.codperiodo=%d THEN 0
+                WHEN m.status IN ('cursando','ativa') AND p.data_inicio<=%s AND p.data_fim>=%s THEN 1
+                WHEN m.status='reservado' AND p.codperiodo=%d THEN 2
+                WHEN m.status IN ('cursando','ativa') THEN 3
+                WHEN m.status IN ('aprovado','reprovado') AND p.codperiodo=%d THEN 4
+                WHEN m.status='reservado' THEN 5 ELSE 6 END,
+                p.data_inicio DESC,m.data_matricula DESC,m.idmatricula DESC LIMIT 1",
+            [$company,$student['idaluno'],$current,$date,$date,$date,$current,$today,$today,$current,$current]);
         $period=$enrollment['codigo']??$this->db->row("SELECT codigo FROM $periods WHERE codcoligada=%d AND data_inicio<=%s AND data_fim>=%s
-            ORDER BY CASE WHEN codperiodo=%d THEN 0 ELSE 1 END,data_inicio DESC,codperiodo DESC LIMIT 1",[$company,$date,$date,SchoolSettings::current()])['codigo']??'SEM PERÍODO';
-        $class=$enrollment?$this->classAt($enrollment,$date):'SEM TURMA';
+            ORDER BY CASE WHEN codperiodo=%d THEN 0 ELSE 1 END,data_inicio DESC,codperiodo DESC LIMIT 1",[$company,$date,$date,$current])['codigo']??'SEM PERÍODO';
+        $class='SEM TURMA';
+        if($enrollment){
+            $class=EnrollmentStatus::open($enrollment['status'])
+                ?$this->db->get('turmas',(int)$enrollment['idturma_atual'])['nome']
+                :$this->classAt($enrollment,$date);
+        }
         $ra=$previous['ra_snapshot']??$student['ra'];$name=$previous['nome_snapshot']??$student['nome'];
         $day=(new \DateTimeImmutable($date))->format('dmy');
         $title=implode('-',[$ra,$name,$day,$period,$class]);

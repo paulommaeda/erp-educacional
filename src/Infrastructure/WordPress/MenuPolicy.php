@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace EducacionalERP\Infrastructure\WordPress;
 use EducacionalERP\Domain\RuleViolation;
+use EducacionalERP\Application\StudentMeetings;
 final class MenuPolicy
 {
     private const SCHOLARSHIP_CHECK='erp_conferir_requerimentos_bolsa';
@@ -24,7 +25,7 @@ final class MenuPolicy
     {
         if(!isset(self::MENUS[$menu])||!is_user_logged_in())return false;
         if(Access::isAdmin())return true;
-        if($menu==='atendimentos')return \EducacionalERP\Application\StudentMeetings::allowed();
+        if($menu==='atendimentos')return StudentMeetings::allowed();
         if(in_array($menu,['inicio','perfil'],true))return true;
         if($menu==='ajuda')return self::any(['requerimentos','pessoas','alunos','matriculas','documentos','usuarios']);
         if($menu==='relatorios')return ReportPolicy::available()!==[];
@@ -47,7 +48,7 @@ final class MenuPolicy
     public static function route(string $path,string $method):bool
     {
         if(Access::isAdmin())return true;
-        if(str_starts_with($path,'/atendimentos/'))return self::can('atendimentos');
+        if(str_starts_with($path,'/atendimentos/'))return str_ends_with($path,'/excluir')?StudentMeetings::canDelete():self::can('atendimentos');
         if(str_starts_with($path,'/modelos-aditivo')||preg_match('~^/contratos/[^/]+/aditivos(?:/|$)~',$path))return Access::canManageContracts();
         if(str_starts_with($path,'/requerimentos-bolsa'))return self::can('requerimentos_bolsa');
         if(str_starts_with($path,'/requerimentos-publicos'))return self::can('requerimentos');
@@ -109,8 +110,8 @@ final class MenuPolicy
 
     public static function describe():array
     {
-        Access::requireAdmin();$data=get_option('ederp_menu_policy',[]);$reportSettings=ReportPolicy::settings();$rows=[];
-        foreach(wp_roles()->roles as $slug=>$r)$rows[]=['slug'=>$slug,'nome'=>$r['name'],'menus'=>$data[$slug]??self::defaults($slug),'student_sections'=>get_option(StudentRecordPolicy::OPTION,[])[$slug]??[],'field_groups'=>get_option('ederp_field_group_policy',[])[$slug]??[],'user_permissions'=>UserPermissions::forRole($slug),'reports'=>$slug==='administrator'?array_keys(ReportPolicy::REPORTS):($reportSettings[$slug]??[]),'decidir_requerimentos_bolsa'=>!empty($r['capabilities'][self::SCHOLARSHIP_DECISION]),'conferir_requerimentos_bolsa'=>!empty($r['capabilities'][self::SCHOLARSHIP_CHECK]),'custom'=>str_starts_with($slug,'erp_custom_')];
+        Access::requireAdmin();$data=get_option('ederp_menu_policy',[]);$reportSettings=ReportPolicy::settings();$meetingSettings=(array)get_option(StudentMeetings::ROLE_OPTION,[]);$rows=[];
+        foreach(wp_roles()->roles as $slug=>$r)$rows[]=StudentMeetings::rolePermissions($slug,$meetingSettings)+['slug'=>$slug,'nome'=>$r['name'],'menus'=>$data[$slug]??self::defaults($slug),'student_sections'=>get_option(StudentRecordPolicy::OPTION,[])[$slug]??[],'field_groups'=>get_option('ederp_field_group_policy',[])[$slug]??[],'user_permissions'=>UserPermissions::forRole($slug),'reports'=>$slug==='administrator'?array_keys(ReportPolicy::REPORTS):($reportSettings[$slug]??[]),'decidir_requerimentos_bolsa'=>!empty($r['capabilities'][self::SCHOLARSHIP_DECISION]),'conferir_requerimentos_bolsa'=>!empty($r['capabilities'][self::SCHOLARSHIP_CHECK]),'custom'=>str_starts_with($slug,'erp_custom_')];
         return ['student_sections'=>StudentRecordPolicy::SECTIONS,'field_groups'=>(new \EducacionalERP\Application\AdditionalFields(new \EducacionalERP\Infrastructure\Database\Database($GLOBALS['wpdb'])))->groups(),'user_actions'=>UserPermissions::ACTIONS,'reports'=>ReportPolicy::REPORTS,'roles'=>$rows,'menus'=>array_diff_key(self::MENUS,array_flip(['inicio','perfil','exportacao','importacao','perfis','configuracoes','ajuda','relatorios','atendimentos']))];
     }
     public static function save(array $data):array
@@ -120,6 +121,13 @@ final class MenuPolicy
         $menus=$data['menus']??[];
         if(!is_array($menus)||count($menus)>count(self::MENUS))throw new RuleViolation('Menus inválidos.');
         foreach($menus as $menu)if(!is_string($menu)||!isset(self::MENUS[$menu])||in_array($menu,self::ADMIN,true)||in_array($menu,['ajuda','relatorios','atendimentos'],true))throw new RuleViolation('Menu reservado ou inválido.');
+        $meetingFields=array_intersect_key($data,array_flip(['acessar_atendimentos','excluir_atendimentos']));
+        if($meetingFields){
+            foreach($meetingFields as $value)if(!is_bool($value))throw new RuleViolation('Permissão de atendimento inválida.');
+            $meetings=(array)get_option(StudentMeetings::ROLE_OPTION,[]);
+            $meetings[$role]=$meetingFields+StudentMeetings::rolePermissions($role,$meetings);
+            if(!$meetings[$role]['acessar_atendimentos'])$meetings[$role]['excluir_atendimentos']=false;
+        }
         $scholarshipPermissions=['conferir_requerimentos_bolsa'=>self::SCHOLARSHIP_CHECK,'decidir_requerimentos_bolsa'=>self::SCHOLARSHIP_DECISION];
         foreach($scholarshipPermissions as $field=>$cap){
             if(array_key_exists($field,$data)&&!is_bool($data[$field]))throw new RuleViolation('Permissão de requerimento de bolsa inválida.');
@@ -146,6 +154,7 @@ final class MenuPolicy
                 else $r->remove_cap($cap);
             }
         }
+        if(isset($meetings))update_option(StudentMeetings::ROLE_OPTION,$meetings,false);
         update_option('ederp_menu_policy',$all,false);return ['salvo'=>true];
     }
     public static function create(array $data):array

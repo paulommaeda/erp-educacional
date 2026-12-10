@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.90
+Stable tag: 0.19.91
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,11 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.91 =
+* Atendimentos usam a turma atual, inclusive ao abrir registros anteriores sem turma.
+* O editor visual ganhou títulos, fontes, listas, alinhamento, cores, links e tela cheia.
+* Perfis podem receber acesso e exclusão separadamente. O conteúdo fica na abertura do atendimento.
 
 = 0.19.90 =
 * Termos aditivos de bolsas e descontos por contrato, com modelos, shortcodes, PDF e assinatura própria.

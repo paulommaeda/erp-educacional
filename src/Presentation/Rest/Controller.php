@@ -88,6 +88,8 @@ final class Controller
         $meeting.='/(?P<atendimento>[1-9][0-9]{0,17})';
         $this->route($meeting,'GET',$meetingAccess,fn($r)=>$meetings->detail((int)$r['id'],(int)$r['atendimento']));
         $this->route($meeting,'POST',$meetingAccess,fn($r)=>$meetings->save((int)$r['id'],(int)$r['atendimento'],$this->payload($r),$this->key($r)));
+        $this->route($meeting.'/excluir','POST',fn()=>\EducacionalERP\Application\StudentMeetings::canDelete(),
+            fn($r)=>$meetings->delete((int)$r['id'],(int)$r['atendimento'],$this->payload($r),$this->key($r)));
         $this->route('/contratos','GET',fn()=>Access::canReadContracts(),fn($r)=>$contracts->listing($r->get_query_params()));
         $this->route('/contratos/'.$id.'/resumo','GET',fn()=>Access::canReadContracts(),fn($r)=>$contracts->financialSummary((int)$r['id']));
         $repricing=new \EducacionalERP\Application\ContractRepricing($this->db,new Operations($this->db));

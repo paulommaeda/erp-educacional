@@ -234,7 +234,7 @@
       }
     }
     const tabs=h('nav',undefined,'erp-tabs'),out=h('div');root.append(tabs,out);let active=new URLSearchParams(location.search).get('aba')||'dados';const items=[['dados','Dados do aluno'],['responsaveis','Pais e responsáveis']];if(caps.academic)items.push(['matriculas','Matrículas e turmas']);if(caps.meetings)items.push(['atendimentos','Atendimentos']);if(caps.finance)items.push(['financeiro','Financeiro']);if(caps.admin||caps.discounts)items.push(['bolsas_aluno','Bolsas do aluno']);items.push(['historico_anterior','Histórico escolar anterior']);if(caps.documents)items.push(['documentos','Documentos']);if(caps.pickups)items.push(['retiradas','Autorizações de retirada']);for(const group of EDERP.fieldGroups||[])if(Number(group.ativo)&&(EDERP.additionalFields||[]).some(x=>Number(x.ativo)&&!x.secao_protegida&&Number(x.exibir_aluno??1)&&String(x.idgrupo)===String(group.idgrupo)))items.push(['grupo_'+group.idgrupo,group.nome]);
-    async function render(tab){active=tab;tabs.querySelectorAll('button[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-pressed',String(b.dataset.tab===tab));});const u=new URL(location.href);u.searchParams.set('aba',tab);history.replaceState({},'',u);out.replaceChildren();
+    async function render(tab){disposeMeetingEditor();active=tab;tabs.querySelectorAll('button[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-pressed',String(b.dataset.tab===tab));});const u=new URL(location.href);u.searchParams.set('aba',tab);history.replaceState({},'',u);out.replaceChildren();
       if(tab==='dados')studentPersonal(out,d);
       else if(tab==='atendimentos'&&caps.meetings)await meetingRecords(out,a.idaluno);
       else if(tab.startsWith('grupo_')){const group=(EDERP.fieldGroups||[]).find(g=>'grupo_'+g.idgrupo===tab&&Number(g.ativo));if(!group)throw Error('Grupo indisponível.');const c=card(group.nome);out.append(c);const defs=(EDERP.additionalFields||[]).filter(x=>Number(x.ativo)&&!x.secao_protegida&&Number(x.exibir_aluno??1)&&String(x.idgrupo)===String(group.idgrupo));const rows=extraRecords(defs,p.campos_adicionais||{});if(rows.length)c.append(recordGrid(rows));if(caps.admin){const f=h('form',undefined,'ederp-form erp-person-fields');window.EDERPFields.extras(f,p,true,group.idgrupo);f.dataset.modalTitle='Editar '+group.nome;c.append(f);bind(f,'pessoas/'+p.codpessoa,()=>({...dataOf(f),versao:p.versao}),()=>sheet());}}
@@ -781,43 +781,76 @@
     async function load(){const turn=++serial;try{const d=await api('secretaria/alunos?'+new URLSearchParams({search:q.input.value,page,bolsas_aluno:'1'}));if(turn!==serial)return;rows=d.items;draw();prev.disabled=page===1;next.disabled=page*20>=d.total;}catch(e){list.replaceChildren(message(e.message,true));}}
     bind(f,'matriculas/lote',()=>{if(!selected.size)throw Error('Selecione pelo menos um aluno.');return {codperiodo:period.value(),idturma:classroom.value(),alunos:[...selected.keys()],...payment.data()};},async r=>{selected.clear();await enrollmentList();root.insertBefore(message(r.total+' aluno(s) matriculado(s) com sucesso. Contratos e parcelas gerados.'),root.children[1]);},'Confirmar matrícula dos selecionados');paint();await load();
   }
+  let activeMeetingEditor=null;
+  function disposeMeetingEditor(){
+    if(activeMeetingEditor){
+      const id=activeMeetingEditor;activeMeetingEditor=null;
+      window.wp?.editor?.remove?.(id);
+    }
+  }
+
   function meetingEditor(text){
-    const editor=h('div',undefined,'erp-meeting-editor');
-    editor.contentEditable='true';editor.setAttribute('role','textbox');
-    editor.setAttribute('aria-label','Corpo do atendimento');editor.setAttribute('aria-multiline','true');
-    editor.spellcheck=true;
-    if(text)editor.append(...window.EDERPContractDocument.render(text,'html').childNodes);
-    const tools=h('div',undefined,'erp-meeting-format');
-    tools.setAttribute('role','group');tools.setAttribute('aria-label','Formatação do texto');
-    let savedSelection=null;
-    function selection(){
-      const current=window.getSelection();
-      const range=current?.rangeCount?current.getRangeAt(0):null;
-      return range&&editor.contains(range.commonAncestorContainer)?range:null;
+    const node=h('div',undefined,'erp-meeting-field'),label=h('label','Corpo do atendimento'),body=h('textarea',text);
+    body.id='erp-meeting-editor-'+key();
+    body.name='texto';body.rows=14;label.htmlFor=body.id;
+    node.append(label,body);
+    let ready=false;
+    function fallback(){
+      const doc=window.EDERPContractDocument.render(text,'html');
+      body.value=doc.innerText||doc.textContent;
+      return body.value;
     }
-    for(const name of ['keyup','pointerup','input','focusout'])editor.addEventListener(name,()=>{
-      const range=selection();if(range)savedSelection=range.cloneRange();
-    });
-    for(const [label,tag] of [['Negrito','strong'],['Itálico','em'],['Sublinhado','u']]){
-      const control=button(label,()=>{
-        const range=selection()||savedSelection;
-        if(!range||range.collapsed||!editor.contains(range.commonAncestorContainer))return;
-        const format=h(tag);format.append(range.extractContents());range.insertNode(format);
-        editor.focus();
-        range.selectNodeContents(format);
-        const current=window.getSelection();current.removeAllRanges();current.addRange(range);savedSelection=range.cloneRange();
-      },true);
-      control.addEventListener('pointerdown',event=>event.preventDefault());tools.append(control);
-    }
-    editor.addEventListener('drop',event=>event.preventDefault());
-    editor.addEventListener('paste',event=>{
-      event.preventDefault();
-      const range=selection();if(!range)return;
-      const content=document.createTextNode(event.clipboardData.getData('text/plain'));
-      range.deleteContents();range.insertNode(content);range.setStartAfter(content);range.collapse(true);
-      const current=window.getSelection();current.removeAllRanges();current.addRange(range);
-    });
-    return {editor,tools};
+    let plainText;
+    return {
+      node,
+      mount(status,save){
+        const id=body.id;
+        if(!window.wp?.editor?.initialize||!window.tinymce){
+          plainText=fallback();
+          status.textContent='Não foi possível carregar o editor visual. Recarregue a página para tentar novamente.';
+          return;
+        }
+        activeMeetingEditor=id;
+        save.disabled=true;
+        let timer=setTimeout(()=>{
+          if(ready||activeMeetingEditor!==id)return;
+          disposeMeetingEditor();
+          plainText=fallback();
+          save.disabled=false;
+          status.textContent='O editor visual não carregou. Recarregue a página para tentar novamente.';
+        },7000);
+        window.wp.editor.initialize(id,{
+          mediaButtons:false,quicktags:false,
+          tinymce:{
+            plugins:'lists paste link textcolor colorpicker fullscreen hr',
+            menubar:false,branding:false,resize:true,height:390,
+            toolbar1:'undo redo | formatselect fontsizeselect | bold italic underline strikethrough | forecolor backcolor | removeformat',
+            toolbar2:'fontselect | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | blockquote hr | link unlink | fullscreen',
+            font_formats:'Arial=arial,sans-serif;Geórgia=georgia,serif;Times New Roman=times new roman,serif;Monoespaçada=monospace',
+            fontsize_formats:'10pt 11pt 12pt 14pt 16pt 18pt 24pt 32pt',
+            block_formats:'Parágrafo=p;Título 1=h1;Título 2=h2;Título 3=h3;Citação=blockquote',
+            paste_data_images:false,
+            setup(editor){
+              editor.on('init',()=>{
+                clearTimeout(timer);timer=null;
+                if(activeMeetingEditor!==id){editor.remove();return;}
+                ready=true;
+                editor.getContentAreaContainer()?.querySelector('iframe')?.setAttribute('title','Corpo do atendimento');
+                save.disabled=false;
+              });
+              editor.on('remove',()=>clearTimeout(timer));
+            }
+          }
+        });
+      },
+      value(){
+        const instance=ready?window.tinymce?.get(body.id):null;
+        if(instance)return instance.getContent();
+        if(body.value===plainText)return text??'';
+        const plain=h('div');plain.textContent=body.value;
+        return plain.innerHTML;
+      }
+    };
   }
 
   function downloadMeeting(record){
@@ -843,7 +876,8 @@
     container.replaceChildren(header,results);
     let today='',page=1,serial=0;
     const create=button('Novo atendimento',()=>edit(null));header.append(create);create.disabled=true;
-    async function load(target=1,cached=null){
+    async function load(target=1,cached=null,notice=''){
+      disposeMeetingEditor();
       const turn=++serial;
       results.replaceChildren(message('Carregando atendimentos...'));
       try{
@@ -851,6 +885,7 @@
         if(turn!==serial||!container.isConnected)return;
         today=data.hoje;page=data.page;create.disabled=false;
         results.replaceChildren();
+        if(notice)results.append(message(notice));
         if(!data.items.length)results.append(h('p','Nenhum atendimento registrado para este aluno.'));
         for(const row of data.items){
           const item=h('article',undefined,'ederp-card erp-meeting-item');
@@ -866,6 +901,7 @@
       }catch(error){if(turn===serial)results.replaceChildren(message(error.message,true));}
     }
     async function openRecord(id){
+      disposeMeetingEditor();
       const turn=++serial;results.replaceChildren(message('Carregando documento...'));
       try{
         const row=await api(base+'/'+id);
@@ -874,22 +910,35 @@
         const tools=h('div',undefined,'ederp-tools');
         tools.append(button('Voltar aos atendimentos',()=>load(page),true),button('Editar atendimento',()=>edit(row)),
           button('Baixar documento',()=>downloadMeeting(row),true));
+        if(caps.deleteMeetings){
+          const requestKey=key(),feedback=message('');
+          const remove=button('Excluir atendimento',async()=>{
+            if(!window.confirm('Excluir definitivamente este atendimento?'))return;
+            remove.disabled=true;
+            try{
+              await api(base+'/'+row.idatendimento+'/excluir',{versao:row.versao},requestKey);
+              await load(page,null,'Atendimento excluído.');
+            }catch(error){feedback.textContent=error.message;remove.disabled=false;}
+          },true);
+          remove.classList.add('erp-meeting-delete');tools.append(remove,feedback);
+        }
         doc.append(h('p','RA '+row.ra_snapshot+' · '+row.nome_snapshot+' · '+date(row.data_atendimento)+' · '+row.periodo_snapshot+' · '+row.turma_snapshot));
         const body=window.EDERPContractDocument.render(row.texto,'html');body.classList.add('erp-meeting-body');
         doc.append(tools,body);results.replaceChildren(doc);
       }catch(error){if(turn===serial)results.replaceChildren(message(error.message,true),button('Voltar aos atendimentos',()=>load(page),true));}
     }
     function edit(row){
-      serial++;
+      disposeMeetingEditor();serial++;
       const content=card(row?.titulo||'Novo atendimento'),form=h('form',undefined,'ederp-form erp-meeting-form');
       const attended=input('data_atendimento','Data do atendimento','date',row?.data_atendimento||today);
       const rich=meetingEditor(row?.texto);
       form.dataset.modalInline='1';
-      form.append(attended.node,rich.tools,rich.editor,button('Cancelar',()=>row?openRecord(row.idatendimento):load(page),true));
+      form.append(attended.node,rich.node,button('Cancelar',()=>row?openRecord(row.idatendimento):load(page),true));
       content.classList.add('erp-meeting-page');content.append(form);results.replaceChildren(content);
-      bind(form,base+(row?'/'+row.idatendimento:''),()=>({
-        data_atendimento:attended.input.value,texto:rich.editor.innerHTML,...(row?{versao:row.versao}:{})
-      }),saved=>openRecord(saved.idatendimento),'Salvar atendimento');
+      const controls=bind(form,base+(row?'/'+row.idatendimento:''),()=>({
+        data_atendimento:attended.input.value,texto:rich.value(),...(row?{versao:row.versao}:{})
+      }),()=>load(row?page:1,null,'Atendimento salvo.'),'Salvar atendimento');
+      rich.mount(controls.feedback,controls.submit);
       attended.input.focus();
     }
     await load(1,initial);
