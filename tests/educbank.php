@@ -26,7 +26,10 @@ function wp_remote_request($url,$args){global $wpdb,$db;
   if(($GLOBALS['eb_timeout_type']??'')===$type){unset($GLOBALS['eb_timeout_type']);return new WP_Error('timeout','Response lost after remote commit');}
   if($type==='invoice'&&!empty($GLOBALS['eb_concurrent'])){unset($GLOBALS['eb_concurrent']);$title=(int)$body['externalId'];$db->update('lancamentos',$title,['vencimento'=>'2028-04-20']);}
  }elseif($method==='PUT'){$out=$GLOBALS['eb_remote'][$type][$id]=array_replace($GLOBALS['eb_remote'][$type][$id],$body);if($type==='invoice'&&!empty($GLOBALS['eb_derive_student'])){$out['items'][0]['studentExternalId']=$GLOBALS['eb_remote']['enrollment'][$out['items'][0]['enrollmentId']]['externalId'];$GLOBALS['eb_remote'][$type][$id]=$out;}if($type==='invoice'&&!empty($GLOBALS['eb_concurrent'])){unset($GLOBALS['eb_concurrent']);$db->update('lancamentos',(int)$body['externalId'],['vencimento'=>'2028-04-20']);}}
- elseif($method==='POST'&&($parts[4]??'')==='cancel'){$GLOBALS['eb_remote'][$type][$id]['state']='Canceled';$out=$GLOBALS['eb_remote'][$type][$id];}
+ elseif($method==='POST'&&($parts[4]??'')==='cancel'){
+  $GLOBALS['eb_remote'][$type][$id]['state']='Canceled';$out=$GLOBALS['eb_remote'][$type][$id];
+  if(!empty($GLOBALS['eb_empty_cancel']))return ['code'=>200,'body'=>''];
+ }
  else throw new RuntimeException('Unexpected HTTP operation');
  return ['code'=>200,'body'=>json_encode($out)];
 }
@@ -110,9 +113,80 @@ $s=Settings::publicData(1);$s['ambiente']='producao';$s['turmas']=[$class=>'EF:6
 
 $s=Settings::publicData(1);$s['ambiente']='producao';$s['ativo']=0;$s['turmas']=[$class=>'EF:6'];$integration->save($s);ec($integration->process(1)['desativado']===true,'Desativada não processa nem usa produção');
 wp_set_current_user(999);er(fn()=>$integration->settings(),'Usuário comum não lê configuração ou tokens');er(fn()=>$integration->retry((int)$j['idintegracao']),'Usuário comum não reprocessa cobrança');wp_set_current_user(1);
+// Manual cancellation, queue controls, and date-based external transfers.
+$s=Settings::publicData(1);$s['ativo']=1;$s['ambiente']='sandbox';$integration->save($s);
+$integration->process(1,10);$integration->process(1,10);
+$finance=new FinanceService($db,$ops);
+$manual=$db->get('educbank_fila',(int)$j['idintegracao']);
+$manualId=(int)$manual['idlancamento'];$manualJob=(int)$manual['idintegracao'];
+$integration->control($manualJob,['acao'=>'pausar']);
+$before=count($GLOBALS['eb_requests']);
+$request=['versao'=>$db->get('lancamentos',$manualId)['versao'],'motivo'=>'Cancelamento manual de teste'];
+$key=ek();$cancelled=$finance->cancel($manualId,$request,$key);
+ec($cancelled['status']==='cancelado'&&$finance->cancel($manualId,$request,$key)===$cancelled,'Cancelamento manual auditável e idempotente');
+ec(count($GLOBALS['eb_requests'])===$before&&$db->get('educbank_fila',$manualJob)['status']==='pendente','Cancelamento local inclui intenção durável sem fazer HTTP');
+er(fn()=>(new EducacionalERP\Application\FinancialDeletion($db,$ops))->remove($manualId,['versao'=>$db->get('lancamentos',$manualId)['versao'],'motivo'=>'Retirar da lista'],ek()),'Exclusão não descarta cancelamento pendente da fatura');
+$integration->controlQueue(['acao'=>'pausar']);
+ec($integration->listing()['pausada']&&$integration->process(1,10)['pausada']&&count($GLOBALS['eb_requests'])===$before,'Pausa da fila interrompe o processamento');
+$integration->controlQueue(['acao'=>'retomar']);$integration->process(1,10);
+ec($GLOBALS['eb_remote']['invoice'][$manual['idremoto']]['state']==='Pending'&&count($integration->listing(1,'pausado')['items'])===1,'Pausa individual sobrevive ao reenfileiramento e à retomada da fila');
+ec($integration->retry($manualJob)['pausado'],'Reprocessar mantém a pausa individual');
+$integration->control($manualJob,['acao'=>'retomar']);
+$GLOBALS['eb_empty_cancel']=true;
+$integration->process(1,10);unset($GLOBALS['eb_empty_cancel']);
+ec($GLOBALS['eb_remote']['invoice'][$manual['idremoto']]['state']==='Canceled'&&$db->get('educbank_fila',$manualJob)['status_remoto']==='Canceled','Cancelamento sem corpo só é confirmado após consultar a fatura');
+$cancelPosts=array_values(array_filter($GLOBALS['eb_requests'],fn($r)=>str_ends_with($r[0],'/'.$manual['idremoto'].'/cancel')));
+ec(count($cancelPosts)===1&&json_decode($cancelPosts[0][1]['body'],true)['reasonCancellation']==='Other','Cancelamento manual usa o motivo de API adequado uma única vez');
+$history=$integration->history($manualJob);
+ec(!array_diff(['pausar','solicitar_cancelamento','retomar','reprocessar','tentar','resultado'],array_column($history['items'],'acao'))&&!str_contains(json_encode($history),'secret-token'),'Histórico reúne tentativa, resultado e ações administrativas sem credenciais');
+Coligadas::within($other,fn()=>er(fn()=>$integration->history($manualJob),'Histórico restrito à coligada do envio'));
+
+$GLOBALS['ederp_fixture_time']=strtotime('2028-01-10 12:00:00 UTC');
+$transferPerson=ea('pessoas',['email'=>'fixture-educbank-transfer@example.test','nome'=>'Estudante Transferência','data_nascimento'=>'2016-01-01']);
+$transferStudent=ea('alunos',['codpessoa'=>$transferPerson,'ra'=>'EB-TRANSF']);
+$cat->link($transferStudent,['codpessoa_responsavel'=>$rf,'parentesco'=>'mae','responsavel_financeiro'=>1],ek());
+$transfer=$flow->batch(['codperiodo'=>$period,'idturma'=>$class,'alunos'=>[$transferStudent],'quantidade_parcelas'=>7,'primeiro_vencimento'=>'2028-01-10'],ek())['items'][0];
+$transferId=(int)$transfer['idmatricula'];
+signE((int)$transfer['idcontrato']);
+$transferJobs=array_values(array_filter(jobs('fatura'),fn($row)=>(int)$row['idmatricula']===$transferId));
+$first=(int)$transferJobs[0]['idintegracao'];$second=(int)$transferJobs[1]['idintegracao'];$last=(int)$transferJobs[6]['idintegracao'];
+$integration->control($last,['acao'=>'pausar']);$integration->control($second,['acao'=>'priorizar']);
+$integration->process(1,1);
+ec(!$db->get('educbank_fila',$second)['idremoto'],'Prioridade mantém a matrícula como dependência');
+$integration->process(1,1);
+ec($db->get('educbank_fila',$second)['idremoto']!==null&&$db->get('educbank_fila',$first)['idremoto']===null,'Prioridade altera a ordem de faturas do lote');
+$integration->control($second,['acao'=>'prioridade_normal']);
+$integration->process(1,10);
+$transferJobs=array_values(array_filter(jobs('fatura'),fn($row)=>(int)$row['idmatricula']===$transferId));
+ec(count($integration->listing(1,'','EB-TRANSF')['items'])===8,'Busca por RA localiza matrícula e todas as faturas da fila');
+$GLOBALS['ederp_fixture_time']=strtotime('2028-05-20 12:00:00 UTC');
+$local=array_map(fn($row)=>$db->get('lancamentos',(int)$row['idlancamento']),$transferJobs);
+$finance->pay((int)$local[3]['idlancamento'],['valor_pago'=>'10.00','forma_pagamento'=>'pix'],ek());
+$finance->pay((int)$local[4]['idlancamento'],['valor_pago'=>$local[4]['saldo_aberto'],'forma_pagamento'=>'pix'],ek());
+er(fn()=>$finance->cancel((int)$local[3]['idlancamento'],['versao'=>$db->get('lancamentos',(int)$local[3]['idlancamento'])['versao'],'motivo'=>'Teste de parcela parcial'],ek()),'Cancelamento manual preserva uma baixa parcial');
+$latePaid=$transferJobs[5]['idremoto'];$GLOBALS['eb_remote']['invoice'][$latePaid]['state']='Paid';
+$before=count($GLOBALS['eb_requests']);
+(new EnrollmentLifecycle($db,$ops))->external($transferId,[
+    'versao'=>$db->get('matriculas',$transferId)['versao'],'data_solicitacao'=>'2028-02-10',
+    'solicitante_tipo'=>'outro','solicitante_nome'=>'Solicitante de teste','colegio_destino'=>'Nova escola',
+],ek());
+$localAfter=array_map(fn($row)=>$db->get('lancamentos',(int)$row['idlancamento']),$transferJobs);
+ec(array_column($localAfter,'status')===['aberto','aberto','cancelado','parcial','quitado','cancelado','cancelado'],'Transferência retroativa cancela somente cobranças sem baixa posteriores à data informada');
+ec(count($GLOBALS['eb_requests'])===$before&&$localAfter[3]['valor_baixa']==='10.00'&&$localAfter[2]['valor_cancelado']===$local[2]['saldo_aberto'],'Transferência preserva baixas, registra saldo cancelado e não faz HTTP na transação');
+$integration->control($last,['acao'=>'retomar']);$integration->process(1,10);
+$review=$db->get('educbank_fila',(int)$transferJobs[5]['idintegracao']);
+ec($review['status']==='revisao'&&$review['status_remoto']==='Paid'&&$GLOBALS['eb_remote']['invoice'][$latePaid]['state']==='Paid','Pagamento ocorrido no Educbank impede cancelamento e aparece para conferência');
+ec($db->get('educbank_fila',$last)['status']==='ignorado'&&!$db->get('educbank_fila',$last)['idremoto'],'Cancelamento antes do envio impede criação de cobrança');
+ec($GLOBALS['eb_remote']['invoice'][$transferJobs[2]['idremoto']]['state']==='Canceled'&&$GLOBALS['eb_remote']['invoice'][$transferJobs[1]['idremoto']]['state']==='Pending','Educbank cancela apenas a fatura sem pagamento após a data de transferência');
+unset($GLOBALS['ederp_fixture_time']);
+
 // REST authorization is enforced independently of the visible settings tab.
 $GLOBALS['eb_routes']=[];
 function register_rest_route($ns,$path,$args){$GLOBALS['eb_routes'][$path.' '.$args['methods']]=$args;}
 $access=new Access($db);$controller=new EducacionalERP\Presentation\Rest\Controller($db,$access,$academic,$cat,new FinanceService($db,$ops),new EducacionalERP\Application\ExportService($db),new EducacionalERP\Application\RenewalService($db,$ops,$academic,$access),$flow);$controller->register();
-foreach(['/educbank/configuracao GET','/educbank/configuracao POST','/educbank/processar POST','/educbank/enfileirar POST'] as $route){$permission=$GLOBALS['eb_routes'][$route]['permission_callback'];wp_set_current_user(999);ec(is_wp_error($permission(null)),'REST bloqueia usuário comum em '.$route);wp_set_current_user(1);ec($permission(null)===true,'REST permite administrador em '.$route);}
+$routeId='(?P<id>[1-9][0-9]{0,17})';
+$ordinaryUser=wp_insert_user(['user_login'=>'queue-read-only','user_email'=>'fixture-queue-reader@example.test','user_pass'=>'fixture-only','role'=>'subscriber']);
+foreach(['/educbank/configuracao GET','/educbank/configuracao POST','/educbank/processar POST','/educbank/enfileirar POST',
+    '/educbank/fila/controle POST','/educbank/fila/'.$routeId.'/controle POST','/educbank/fila/'.$routeId.'/historico GET',
+    '/lancamentos/'.$routeId.'/cancelar POST'] as $route){$permission=$GLOBALS['eb_routes'][$route]['permission_callback'];wp_set_current_user($ordinaryUser);ec(is_wp_error($permission(null)),'REST bloqueia usuário comum em '.$route);wp_set_current_user(1);ec($permission(null)===true,'REST permite administrador em '.$route);}
 echo "EDUCBANK_OK\n";

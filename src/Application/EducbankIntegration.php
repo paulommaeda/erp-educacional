@@ -17,13 +17,106 @@ final class EducbankIntegration
         return ['periodos'=>$periods,'turmas'=>$period?$this->db->rows('SELECT t.idturma,t.nome,t.codperiodo,c.nome AS curso FROM '.$this->db->table('turmas').' t JOIN '.$this->db->table('cursos').' c ON c.idcurso=t.idcurso WHERE t.codcoligada=%d AND t.codperiodo=%d ORDER BY c.nome,t.nome',[$company,$period]):[]];
     }
     private function scope(array $s,int $company):array{return [$company,$s['ambiente'],Settings::scope($s)['tenant']];}
-    public function listing(int $page=1,string $status=''):array
+    private function queueLock(array $scope):string
     {
-        Access::requireAdmin();$s=Settings::read(Coligadas::current());$args=$this->scope($s,Coligadas::current());$where='q.codcoligada=%d AND q.ambiente=%s AND q.tenant=%s';
-        if($status!==''){if(!in_array($status,['pendente','sincronizado','erro','revisao','ignorado',EducbankOutbox::WAITING_SIGNATURE],true))throw new RuleViolation('Filtro inválido.');$where.=' AND q.status=%s';$args[]=$status;}
-        $page=max(1,min(100000,$page));$q=$this->db->table('educbank_fila');$total=(int)$this->db->row("SELECT COUNT(*) AS n FROM $q q WHERE $where",$args)['n'];$args[]=($page-1)*20;
-        $rows=$this->db->rows("SELECT q.*,a.idaluno,a.ra,p.nome AS aluno FROM $q q JOIN ".$this->db->table('matriculas').' m ON m.idmatricula=q.idmatricula JOIN '.$this->db->table('alunos').' a ON a.idaluno=m.idaluno JOIN '.$this->db->table('pessoas')." p ON p.codpessoa=a.codpessoa WHERE $where ORDER BY q.idintegracao DESC LIMIT 20 OFFSET %d",$args);
-        return ['items'=>$rows,'total'=>$total,'page'=>$page];
+        return 'ederp_educbank_'.substr(hash('sha256',implode('|',$scope)),0,35);
+    }
+
+    private const QUEUE_ORDER="CASE WHEN q.tipo='matricula' THEN 0 ELSE 1 END,q.prioridade DESC,q.idintegracao";
+
+    public function listing(int $page=1,string $status='',string $search=''):array
+    {
+        Access::requireAdmin();$company=Coligadas::current();$scope=$this->scope(Settings::read($company),$company);$args=$scope;
+        $where='q.codcoligada=%d AND q.ambiente=%s AND q.tenant=%s';
+        if($status==='pausado')$where.=' AND q.pausado=1';
+        elseif($status!==''){
+            if(!in_array($status,['pendente','sincronizado','erro','revisao','ignorado',EducbankOutbox::WAITING_SIGNATURE],true))throw new RuleViolation('Filtro inválido.');
+            $where.=' AND q.status=%s';$args[]=$status;
+        }
+        if(trim($search)!==''){
+            $term='%'.strtr(Input::text($search,80),['!'=>'!!','_'=>'!_','%'=>'!%']).'%';
+            $where.=" AND (p.nome LIKE %s ESCAPE '!' OR a.ra=%s OR q.external_id=%s)";
+            array_push($args,$term,trim($search),trim($search));
+        }
+        $page=max(1,min(100000,$page));$q=$this->db->table('educbank_fila');
+        $from="$q q JOIN ".$this->db->table('matriculas').' m ON m.idmatricula=q.idmatricula JOIN '.$this->db->table('alunos').' a ON a.idaluno=m.idaluno JOIN '.$this->db->table('pessoas').' p ON p.codpessoa=a.codpessoa';
+        $total=(int)$this->db->row("SELECT COUNT(*) AS n FROM $from WHERE $where",$args)['n'];$args[]=($page-1)*20;
+        $order="CASE WHEN q.pausado=0 AND q.status IN ('pendente','erro') THEN 0 ELSE 1 END,".self::QUEUE_ORDER;
+        $rows=$this->db->rows("SELECT q.*,a.idaluno,a.ra,p.nome AS aluno,l.status AS situacao_lancamento FROM $from LEFT JOIN ".$this->db->table('lancamentos')." l ON l.idlancamento=q.idlancamento WHERE $where ORDER BY $order LIMIT 20 OFFSET %d",$args);
+        return ['items'=>$rows,'total'=>$total,'page'=>$page,'pausada'=>(bool)get_option($this->queueLock($scope).'_pausada',false)];
+    }
+
+    private function scopedJob(int $id,array $scope,bool $forUpdate=false):array
+    {
+        $job=$this->db->get('educbank_fila',$id,$forUpdate);
+        if($scope!==[(int)$job['codcoligada'],$job['ambiente'],$job['tenant']])throw new RuleViolation('Registro de outra coligada ou ambiente.');
+        return $job;
+    }
+
+    private function controlScope(callable $work):array
+    {
+        Access::requireAdmin();$company=Coligadas::current();$scope=$this->scope(Settings::read($company),$company);
+        $lock=$this->queueLock($scope);
+        if((int)($this->db->row('SELECT GET_LOCK(%s,0) AS acquired',[$lock])['acquired']??0)!==1)
+            throw new RuleViolation('A fila está processando um lote. Tente novamente ao concluir.');
+        try{return $work($scope,$lock);}
+        finally{$this->db->row('SELECT RELEASE_LOCK(%s) AS released',[$lock]);}
+    }
+
+    public function controlQueue(array $data):array
+    {
+        $pause=match($data['acao']??null){'pausar'=>true,'retomar'=>false,default=>throw new RuleViolation('Ação inválida.')};
+        return $this->controlScope(function(array $scope,string $lock)use($pause){
+            $option=$lock.'_pausada';
+            if((bool)get_option($option,false)!==$pause){
+                update_option($option,$pause?1:0,false);
+                if((bool)get_option($option,false)!==$pause)throw new RuleViolation('Não foi possível alterar a pausa da fila.');
+            }
+            return ['pausada'=>$pause];
+        });
+    }
+
+    public function control(int $id,array $data):array
+    {
+        $action=$data['acao']??'';
+        $change=match($action){
+            'pausar'=>['pausado'=>1],'retomar'=>['pausado'=>0],
+            'priorizar'=>['prioridade'=>1],'prioridade_normal'=>['prioridade'=>0],
+            default=>throw new RuleViolation('Ação inválida.'),
+        };
+        return $this->controlScope(fn(array $scope)=>$this->db->atomic(function()use($id,$scope,$change,$action){
+            $job=$this->scopedJob($id,$scope,true);
+            $field=array_key_first($change);
+            if((int)$job[$field]!==$change[$field]){
+                $this->db->update('educbank_fila',$id,$change);
+                $this->log($job,$action,$change);
+            }
+            return $change;
+        }));
+    }
+
+    public function history(int $id,int $page=1):array
+    {
+        Access::requireAdmin();$company=Coligadas::current();
+        $this->scopedJob($id,$this->scope(Settings::read($company),$company));
+        $table=$this->db->table('auditoria');
+        $where="entidade='educbank_fila' AND entidade_id=%d AND codcoligada=%d";
+        $page=max(1,min(100000,$page));
+        $total=(int)$this->db->row("SELECT COUNT(*) AS n FROM $table WHERE $where",[$id,$company])['n'];
+        $items=$this->db->rows("SELECT acao,ocorrido_em,ator_wp_user_id,depois_json FROM $table WHERE $where ORDER BY ocorrido_em DESC,idauditoria DESC LIMIT 20 OFFSET %d",[$id,$company,($page-1)*20]);
+        foreach($items as &$entry){
+            $entry['dados']=json_decode($entry['depois_json'],true);
+            $actor=(int)$entry['ator_wp_user_id'];
+            $entry['autor']=$actor?(get_userdata($actor)->display_name??'Usuário #'.$actor):'Sistema';
+            unset($entry['depois_json'],$entry['ator_wp_user_id']);
+        }
+        unset($entry);
+        return ['items'=>$items,'total'=>$total,'page'=>$page];
+    }
+
+    private function log(array $job,string $action,array $detail):void
+    {
+        $this->db->audit('educbank_fila',(int)$job['idintegracao'],$action,null,$detail,'');
     }
     public function test():array
     {
@@ -41,27 +134,57 @@ final class EducbankIntegration
     }
     public function retry(int $id):array
     {
-        Access::requireAdmin();$job=$this->db->get('educbank_fila',$id);$s=Settings::read(Coligadas::current());if($this->scope($s,Coligadas::current())!==[(int)$job['codcoligada'],$job['ambiente'],$job['tenant']])throw new RuleViolation('Registro de outra coligada ou ambiente.');
-        if(EnrollmentDeletion::excludedJob($this->db,$job)){EnrollmentDeletion::ignoreJob($this->db,$job);return ['ignorado'=>true,'motivo'=>'matricula_excluida'];}
-        if(FinancialDeletion::excludedJob($this->db,$job)){FinancialDeletion::ignoreJob($this->db,$job);return ['ignorado'=>true,'motivo'=>'lancamento_excluido'];}
-        $this->db->update('educbank_fila',$id,['status'=>'pendente','proxima_tentativa'=>null,'erro'=>null,'tentativas'=>0,'geracao'=>(int)$job['geracao']+1]);return ['enfileirado'=>true];
+        return $this->controlScope(fn(array $scope)=>$this->db->atomic(function()use($id,$scope){
+            $job=$this->scopedJob($id,$scope,true);
+            if(EnrollmentDeletion::excludedJob($this->db,$job)){EnrollmentDeletion::ignoreJob($this->db,$job);return ['ignorado'=>true,'motivo'=>'matricula_excluida'];}
+            if(FinancialDeletion::excludedJob($this->db,$job)){FinancialDeletion::ignoreJob($this->db,$job);return ['ignorado'=>true,'motivo'=>'lancamento_excluido'];}
+            $this->db->update('educbank_fila',$id,['status'=>'pendente','proxima_tentativa'=>null,'erro'=>null,'tentativas'=>0,'geracao'=>(int)$job['geracao']+1]);
+            $this->log($job,'reprocessar',['status'=>'pendente']);
+            return ['enfileirado'=>true,'pausado'=>(bool)$job['pausado']];
+        }));
     }
     /** May be called by WP-Cron; authenticated admin checks live at the REST boundary. */
     public function process(int $company,int $limit=3):array
     {
-        $s=Settings::read($company);if(!$s['ativo']||!(int)$this->db->get('coligadas',$company)['ativo'])return ['processados'=>0,'desativado'=>true];$scope=$this->scope($s,$company);$lock='ederp_educbank_'.substr(hash('sha256',implode('|',$scope)),0,35);
+        $s=Settings::read($company);if(!$s['ativo']||!(int)$this->db->get('coligadas',$company)['ativo'])return ['processados'=>0,'desativado'=>true];$scope=$this->scope($s,$company);$lock=$this->queueLock($scope);
         if((int)($this->db->row('SELECT GET_LOCK(%s,0) AS acquired',[$lock])['acquired']??0)!==1)return ['processados'=>0,'ocupado'=>true];
         $count=0;$start=microtime(true);try{
+            if(get_option($lock.'_pausada',false))return ['processados'=>0,'pausada'=>true];
             $q=$this->db->table('educbank_fila');$args=$scope;$args[]=gmdate('Y-m-d H:i:s');$args[]=max(1,min(10,$limit));
-            $rows=$this->db->rows("SELECT * FROM $q WHERE codcoligada=%d AND ambiente=%s AND tenant=%s AND status IN ('pendente','erro') AND (proxima_tentativa IS NULL OR proxima_tentativa<=%s) ORDER BY CASE WHEN tipo='matricula' THEN 0 ELSE 1 END,idintegracao LIMIT %d",$args);
-            foreach($rows as $row){if($count&&microtime(true)-$start>20)break;$id=(int)$row['idintegracao'];$job=$this->db->get('educbank_fila',$id);$this->db->update('educbank_fila',$id,['tentativas'=>(int)$job['tentativas']+1]);
-                try{Coligadas::within($company,fn()=>$this->work($job,$s));}
-                catch(RuleViolation $e){$this->db->update('educbank_fila',$id,['status'=>(int)$job['tentativas']>=7?'revisao':'erro','erro'=>ResponseError::clip($e->getMessage()),'proxima_tentativa'=>gmdate('Y-m-d H:i:s',time()+min(3600,60*(2**min(6,(int)$job['tentativas']))))]);$this->preserveNewer($job);}
-                catch(\Throwable $e){$this->db->update('educbank_fila',$id,['status'=>'revisao','erro'=>'Falha interna na integração. Nenhuma confirmação foi descartada; consulte o diagnóstico do ERP.']);$this->preserveNewer($job);}
+            $rows=$this->db->rows("SELECT q.idintegracao FROM $q q WHERE q.codcoligada=%d AND q.ambiente=%s AND q.tenant=%s AND q.pausado=0
+                AND q.status IN ('pendente','erro') AND (q.proxima_tentativa IS NULL OR q.proxima_tentativa<=%s) ORDER BY ".self::QUEUE_ORDER.' LIMIT %d',$args);
+            foreach($rows as $row){
+                if($count&&microtime(true)-$start>20)break;
+                $job=$this->db->get('educbank_fila',(int)$row['idintegracao']);
+                if((int)$job['pausado']||!in_array($job['status'],['pendente','erro'],true))continue;
+                Coligadas::within($company,fn()=>$this->attempt($job,$s));
                 $count++;
             }
         }finally{$this->db->row('SELECT RELEASE_LOCK(%s) AS released',[$lock]);}return ['processados'=>$count];
     }
+    private function attempt(array $job,array $settings):void
+    {
+        $id=(int)$job['idintegracao'];$attempt=(int)$job['tentativas']+1;
+        $this->db->update('educbank_fila',$id,['tentativas'=>$attempt]);
+        $this->log($job,'tentar',['tentativa'=>$attempt,'status'=>$job['status']]);
+        $error=null;
+        try{$this->work($job,$settings);}
+        catch(RuleViolation $e){
+            $error=ResponseError::clip($e->getMessage());
+            $this->db->update('educbank_fila',$id,['status'=>$attempt>=8?'revisao':'erro','erro'=>$error,
+                'proxima_tentativa'=>$attempt>=8?null:gmdate('Y-m-d H:i:s',time()+min(3600,60*(2**min(6,$attempt-1))))]);
+            $this->preserveNewer($job);
+        }
+        catch(\Throwable $e){
+            $error='Falha interna na integração. Consulte o diagnóstico do ERP e reprocesse.';
+            $this->db->update('educbank_fila',$id,['status'=>'revisao','erro'=>$error,'proxima_tentativa'=>null]);
+            $this->preserveNewer($job);
+        }
+        $done=$this->db->get('educbank_fila',$id);
+        $this->log($job,'resultado',['tentativa'=>$attempt,'status'=>$done['status'],'status_remoto'=>$done['status_remoto'],
+            'detalhe'=>$error??$done['erro']]);
+    }
+
     private function ignored(array $job):bool
     {
         if(EnrollmentDeletion::excludedJob($this->db,$job)){EnrollmentDeletion::ignoreJob($this->db,$job);return true;}
@@ -137,11 +260,9 @@ final class EducbankIntegration
             $title=$this->db->get('lancamentos',(int)$job['idlancamento']);$cancel=$title['status']==='cancelado'||Money::cents($title['valor_liquido'])===0;
             // An existing remote invoice may still need the normal cancellation for a zeroed installment.
             if((!$cancel||(!$job['idremoto']&&!$job['identidade_hash']))&&$this->skipScholarship($outbox,$job,$m))return;
-            if($cancel){if(!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,'ignorado');return;}$remote=$this->find($job,$client,null);if(!$remote)throw new RuleViolation('Criação anterior sem confirmação. Aguardando localizar a fatura no Educbank para cancelar com segurança.');
-                if(($remote['state']??'')==='Paid')throw new RuleViolation('A fatura foi paga no Educbank. Concilie o pagamento antes de cancelar.');
-                if($this->ignored($job))return;
-                if(($remote['state']??'')!=='Canceled')$remote=$client->request('POST','/invoice/'.$job['idremoto'].'/cancel',['reasonCancellation'=>$title['status']==='cancelado'?'EnrollmentCanceled':'Other','comment'=>'Cancelamento/zeramento do lançamento no ERP.']);
-                $this->finish($job,'sincronizado',['status_remoto'=>$remote['state']??'Canceled']);return;
+            if($cancel){
+                $this->cancelInvoice($job,$client,$title,$m);
+                return;
             }
             if(!$job['idremoto']&&!$outbox->hasSignedTitle((int)$job['idlancamento'])){$this->finish($job,EducbankOutbox::WAITING_SIGNATURE);return;}
             if(Money::cents($title['valor_baixa'])>0&&!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,$title['status']==='quitado'?'ignorado':'revisao',['erro'=>'Lançamento com baixa local. Não foi criada nova cobrança.']);return;}
@@ -165,18 +286,55 @@ final class EducbankIntegration
             if($job['tipo']==='matricula'&&in_array($remote['enrollmentStatus']??'',['Canceled','Evaded'],true))throw new RuleViolation('Matrícula cancelada/evadida no Educbank. Confira antes de alterar.');
             $update=$payload;if($job['tipo']==='matricula')$update=array_intersect_key($payload,array_flip(['student','academicClassName','academicProgram','guardians']));
             else $update=EducbankPayload::invoiceUpdate($payload,$remote);
-            if($this->ignored($job)||$this->skipScholarship($outbox,$job,$m))return;
+            if($this->ignored($job)||$this->skipScholarship($outbox,$job,$m)||($job['tipo']==='fatura'&&!$this->currentGeneration($job)))return;
             $remote=$this->send($client,'PUT',$this->path($job).'/'.$job['idremoto'],$update,$context['rf'],$s['ambiente']);
         }else{
             // Persist before HTTP: a timeout or crash is recovered by GET externalId, never a blind POST.
             if($this->skipScholarship($outbox,$job,$m))return;
-            $identity=EducbankPayload::identity($job['tipo'],$payload);$this->db->update('educbank_fila',(int)$job['idintegracao'],['identidade_hash'=>$identity]);
-            if($this->ignored($job))return;
+            $identity=EducbankPayload::identity($job['tipo'],$payload);
+            if($job['tipo']==='fatura'){
+                $this->db->query('UPDATE '.$this->db->table('educbank_fila').' SET identidade_hash=%s WHERE idintegracao=%d AND geracao=%d',[$identity,(int)$job['idintegracao'],(int)$job['geracao']]);
+            }else $this->db->update('educbank_fila',(int)$job['idintegracao'],['identidade_hash'=>$identity]);
+            if($this->ignored($job)||($job['tipo']==='fatura'&&!$this->currentGeneration($job)))return;
             $remote=$this->send($client,'POST',$this->path($job),$payload,$context['rf'],$s['ambiente']);$this->remember($job,$remote['id']??'');
         }
         if(!empty($remote['errors']))throw new RuleViolation('Educbank criou o registro com pendências. Confira o produto e os dados na plataforma.');
         $url=$remote['url']??null;if(!is_string($url)||!preg_match('~^https://[^\s<>]+$~D',$url))$url=null;
         $this->finish($job,'sincronizado',['hash_sincronizado'=>$hash,'status_remoto'=>$remote['state']??$remote['enrollmentStatus']??null,'url_fatura'=>$url]);
+    }
+
+    private function currentGeneration(array $job):bool
+    {
+        return (int)$this->db->get('educbank_fila',(int)$job['idintegracao'])['geracao']===(int)$job['geracao'];
+    }
+
+    private function cancelInvoice(array $job,Client $client,array $title,array $enrollment):void
+    {
+        if(!$job['idremoto']&&!$job['identidade_hash']){
+            $this->finish($job,'ignorado');
+            return;
+        }
+        $remote=$this->find($job,$client,null);
+        if(!$remote)throw new RuleViolation('Criação anterior sem confirmação. Aguardando localizar a fatura no Educbank para cancelar.');
+        $cnpj=preg_replace('/\\D/','',(string)$this->db->get('coligadas',(int)$job['codcoligada'])['cnpj']);
+        if(strlen($cnpj)!==14||preg_replace('/\\D/','',(string)($remote['companyCnpj']??''))!==$cnpj)
+            throw new RuleViolation('CNPJ da fatura difere da coligada. Confira o vínculo antes de cancelar.');
+        if(($remote['state']??'')==='Paid'){
+            if($title['status']!=='cancelado')throw new RuleViolation('A fatura foi paga no Educbank. Concilie o pagamento antes de cancelar.');
+            $this->finish($job,'revisao',['status_remoto'=>'Paid','erro'=>'Fatura paga no Educbank. Confira a conciliação do pagamento.']);
+            return;
+        }
+        if($this->ignored($job)||!$this->currentGeneration($job))return;
+        if(($remote['state']??'')!=='Canceled'){
+            $closed=in_array($enrollment['status'],['cancelada','transferencia_externa'],true);
+            $remote=$client->request('POST','/invoice/'.$job['idremoto'].'/cancel',[
+                'reasonCancellation'=>$title['status']==='cancelado'&&$closed?'EnrollmentCanceled':'Other',
+                'comment'=>'Cancelamento de lançamento solicitado pelo ERP.',
+            ]);
+            if(($remote['state']??'')!=='Canceled')$remote=$this->find($job,$client,null);
+            if(($remote['state']??'')!=='Canceled')throw new RuleViolation('O Educbank ainda não confirmou o cancelamento da fatura.');
+        }
+        $this->finish($job,'sincronizado',['status_remoto'=>'Canceled','url_fatura'=>null]);
     }
 
     private function skipScholarship(EducbankOutbox $outbox,array $job,array $enrollment):bool

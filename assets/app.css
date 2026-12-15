@@ -260,6 +260,9 @@ dialog.erp-external-dialog>.erp-feedback.error{background:#fff1f0;color:#a12828;
 .erp-scholarship-card>.erp-record-panel{margin:8px 0}
 .erp-scholarship-card>h4{margin:0}
 .erp-return-card>.erp-record-panel,.erp-educbank-job>.erp-record-panel,.erp-pending-grid .erp-record-panel{margin:10px 0}
+.erp-educbank-job-badges{display:flex;flex-wrap:wrap;gap:8px}
+.erp-educbank-history,.erp-educbank-dialog .erp-educbank-pagination{grid-column:1/-1}
+.erp-educbank-history .erp-educbank-job:first-child{margin-top:0}
 .ederp .erp-family-grid>.erp-guardian-card{display:flex;flex-direction:column;min-width:0;margin:0}
 .ederp .erp-guardian-card>h2{overflow-wrap:anywhere;margin-bottom:16px}
 .ederp .erp-guardian-roles{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 6px}

@@ -3,6 +3,10 @@ const h=(t,text,cls)=>{const x=document.createElement(t);if(text instanceof Node
 const button=(text,fn)=>{const b=h('button',text);b.type='button';b.onclick=fn;return b;};
 const studentName=row=>{const name=document.createDocumentFragment();name.append(window.EDERPRecordLinks?.student(row.idaluno,row.aluno)??row.aluno??'Aluno',row.ra?' · RA '+row.ra:'');return name;};
 const statuses={espera_assinatura:'Aguardando assinatura',pendente:'Pendente',sincronizado:'Sincronizado',erro:'Erro',revisao:'Conferir',ignorado:'Não enviado'};
+const remoteStates={Paid:'Paga',Canceled:'Cancelada',Pending:'Pendente',Generated:'Gerada',Overdue:'Vencida',Expired:'Expirada'};
+const events={solicitar_cancelamento:'Cancelamento solicitado',tentar:'Início da tentativa',resultado:'Resultado do processamento',
+ pausar:'Registro pausado',retomar:'Registro retomado',priorizar:'Prioridade aumentada',prioridade_normal:'Prioridade normal',reprocessar:'Reprocessamento solicitado'};
+const localTime=value=>value?new Date(value.replace(' ','T')+'Z').toLocaleString('pt-BR'):'—';
 function detailsPanel(fields){
  const panel=h('dl',undefined,'erp-record-grid erp-record-panel');
  for(const [label,value] of fields){const item=h('div');item.append(h('dt',label),h('dd',value??'Não informado'));panel.append(item);}
@@ -29,7 +33,7 @@ async function settings(root){
   submit(f,msg,'Salvar mapeamento',()=>{if(loading)throw Error('Aguarde as turmas.');if(!period.value)throw Error('Selecione o período.');const turmas={...s.turmas};for(const [id,i]of Object.entries(inputs)){if(i.value)turmas[id]=i.value;else delete turmas[id];}return api('configuracao',{...s,periodos:{...s.periodos,[period.value]:{ano:Number(year.value),semestre:term.value?Number(term.value):null}},turmas});},async()=>{chosenPeriod=period.value;d.close();await reload();});
  }catch(e){notice.textContent=e.message;}}
  async function action(b,fn){if(busy)return;busy=true;b.disabled=true;notice.className='erp-feedback';notice.textContent='Processando...';try{await fn();}catch(e){notice.className='erp-feedback error';notice.textContent=e.message;}finally{b.disabled=false;busy=false;}}
- const test=button('Testar conexão',()=>action(test,async()=>{const r=await api('testar',{});notice.textContent='Consultas de matrículas e faturas confirmadas em '+r.ambiente+'. Criações e alterações são verificadas ao processar a fila. Nenhum registro foi criado.';})),process=button('Processar fila',()=>action(process,async()=>{const r=await api('processar',{});notice.textContent=r.ocupado?'A fila já está em processamento.':r.desativado?'Integração desativada.':r.processados+' registros processados neste lote.';await listing();}));
+ const test=button('Testar conexão',()=>action(test,async()=>{const r=await api('testar',{});notice.textContent='Consultas de matrículas e faturas confirmadas em '+r.ambiente+'. Criações e alterações são verificadas ao processar a fila. Nenhum registro foi criado.';})),process=button('Processar fila',()=>action(process,async()=>{const r=await api('processar',{});notice.textContent=r.ocupado?'A fila já está em processamento.':r.desativado?'Integração desativada.':r.pausada?'A fila de envios está pausada.':r.processados+' registros processados neste lote.';await listing();}));
  async function paymentReturns(){
   const {f,msg}=modal('Retorno de pagamentos Educbank',root);f.onsubmit=e=>e.preventDefault();f.classList.add('erp-return-form');let state=payload.retorno||{ativo:false},page=1,serial=0;
   const summary=h('p'),details=h('p'),url=input(f,'url_retorno','Endereço do retorno',state.url||'');url.readOnly=true;
@@ -45,9 +49,102 @@ async function settings(root){
  }
  tools.append(button('Configurar conexão',config),button('Mapear período e séries',mapping),button('Retorno de pagamentos',paymentReturns),test,process);
  const old=h('section',undefined,'erp-educbank-backlog');old.append(h('h3','Matrículas já existentes'));const periods=await api('mapeamentos?codperiodo=0'),period=select(old,'Período para enfileirar',[['','Selecione...'],...periods.periodos.map(p=>[p.codperiodo,p.codigo+' · '+p.descricao])],chosenPeriod),enqueue=button('Enfileirar até 20 matrículas',()=>action(enqueue,async()=>{if(!period.value)throw Error('Selecione o período para enfileirar.');const r=await api('enfileirar',{codperiodo:period.value,cursor});cursor=r.proximo_cursor;enqueue.textContent=cursor?'Enfileirar próximas 20 matrículas':'Enfileirar até 20 matrículas';notice.textContent=r.enfileiradas+' matrículas e seus lançamentos enfileirados.'+(cursor?' Há mais matrículas neste período.':' Período concluído.');if(cursor===null)cursor=0;await listing();}));period.onchange=()=>{cursor=0;enqueue.textContent='Enfileirar até 20 matrículas';};old.append(enqueue,h('p','Os novos envios deste período seguem a assinatura de cada contrato.'));c.append(old);
- const queue=h('section',undefined,'erp-educbank-queue');queue.append(h('h3','Fila e histórico de envios'));const filters=h('div',undefined,'ederp-tools'),filter=select(filters,'Situação do envio',[['','Todas'],...Object.entries(statuses)]),refresh=button('Atualizar fila',()=>listing()),results=h('div'),nav=h('div',undefined,'ederp-tools erp-educbank-pagination'),info=h('span');let page=1,serial=0;
- const prev=button('Anterior',()=>{page--;listing();}),next=button('Próxima',()=>{page++;listing();});nav.append(prev,info,next);filters.append(refresh);queue.append(filters,results,nav);c.append(queue);filter.onchange=()=>{page=1;listing();};
- async function listing(){const turn=++serial;prev.disabled=next.disabled=refresh.disabled=true;try{const data=await api('fila?'+new URLSearchParams({page,status:filter.value}));if(turn!==serial)return;results.replaceChildren();if(!data.items.length)results.append(h('p','Nenhum envio nesta consulta.'));for(const row of data.items){const card=h('article',undefined,'erp-educbank-job'),heading=h('div',undefined,'erp-educbank-job-heading');heading.append(h('strong',(row.tipo==='matricula'?'Matrícula':'Fatura')+' #'+row.external_id),h('span',statuses[row.status]||row.status,'erp-badge erp-educbank-status-'+row.status));const fields=[['Aluno',studentName(row)],['Tentativas',row.tentativas]];if(row.status_remoto)fields.push(['Última resposta',row.status_remoto]);if(row.idremoto)fields.push(['ID Educbank',row.idremoto]);card.append(heading,detailsPanel(fields));if(row.erro)card.append(h('p',row.erro,'erp-feedback error'));if(row.url_fatura&&/^https:\/\//.test(row.url_fatura)){const a=h('a','Abrir fatura');a.href=row.url_fatura;a.target='_blank';a.rel='noopener noreferrer';card.append(a);}if(['erro','revisao','ignorado'].includes(row.status)){const retry=button('Reprocessar',()=>action(retry,async()=>{await api('fila/'+row.idintegracao+'/reprocessar',{});notice.textContent='Registro reenfileirado.';await listing();}));card.append(retry);}results.append(card);}info.textContent='Página '+page+' · '+data.total+' envios';prev.disabled=page===1;next.disabled=page*20>=data.total;}catch(e){results.replaceChildren(h('p',e.message,'erp-feedback error'));}finally{if(turn===serial)refresh.disabled=false;}}
+ const queue=h('section',undefined,'erp-educbank-queue'),heading=h('div',undefined,'erp-page-heading');
+ const queueStatus=h('span','', 'erp-badge');
+ let queuePaused=false,page=1,serial=0,term='';
+ const pauseQueue=button('Pausar fila',()=>action(pauseQueue,async()=>{
+   const response=await api('fila/controle',{acao:queuePaused?'retomar':'pausar'});
+   notice.textContent=response.pausada?'Fila de envios pausada. Novas alterações continuam entrando na fila.':'Fila de envios retomada.';
+   await listing();
+ }));
+ tools.append(pauseQueue);heading.append(h('h3','Fila e histórico de envios'),queueStatus);
+ const filters=h('form',undefined,'ederp-tools'),filter=select(filters,'Situação do envio',[['','Todas'],...Object.entries(statuses),['pausado','Pausados']]);
+ const search=input(filters,'busca','Buscar por aluno, RA ou lançamento','','search');search.maxLength=80;
+ const find=h('button','Buscar na fila');find.type='submit';
+ const refresh=button('Atualizar fila',()=>listing()),results=h('div'),nav=h('div',undefined,'ederp-tools erp-educbank-pagination'),info=h('span');
+ const prev=button('Anterior',()=>{page--;listing();}),next=button('Próxima',()=>{page++;listing();});nav.append(prev,info,next);
+ filters.append(find,refresh);queue.append(heading,filters,results,nav);c.append(queue);
+ filter.onchange=()=>{page=1;listing();};
+ filters.onsubmit=e=>{e.preventDefault();term=search.value.trim();page=1;listing();};
+
+ function history(row){
+   const {f,msg}=modal('Histórico · '+(row.tipo==='matricula'?'Matrícula':'Fatura')+' #'+row.external_id,root);
+   f.onsubmit=event=>event.preventDefault();
+   const logs=h('div',undefined,'erp-educbank-history'),nav=h('div',undefined,'ederp-tools erp-educbank-pagination'),info=h('span');
+   let historyPage=1;
+   const prev=button('Anterior',()=>{historyPage--;load();}),next=button('Próxima',()=>{historyPage++;load();});
+   nav.append(prev,info,next);f.append(logs,nav);
+   async function load(){
+     prev.disabled=next.disabled=true;msg.textContent='Carregando histórico...';
+     try{
+       const data=await api('fila/'+row.idintegracao+'/historico?page='+historyPage);
+       logs.replaceChildren();msg.textContent='';
+       for(const event of data.items){
+         const item=h('article',undefined,'erp-educbank-job'),details=event.dados||{};
+         item.append(h('strong',events[event.acao]||event.acao),h('small',localTime(event.ocorrido_em)+' · '+event.autor));
+         const summary=[details.tentativa?'Tentativa '+details.tentativa:'',statuses[details.status],remoteStates[details.status_remoto]||details.status_remoto].filter(Boolean);
+         if(summary.length)item.append(h('p',summary.join(' · ')));
+         if(details.detalhe)item.append(h('p',details.detalhe,'erp-feedback'));
+         logs.append(item);
+       }
+       if(!data.items.length)logs.append(h('p','Nenhum evento registrado para este envio.'));
+       info.textContent='Página '+historyPage+' · '+data.total+' eventos';prev.disabled=historyPage===1;next.disabled=historyPage*20>=data.total;
+     }catch(e){msg.textContent=e.message;}
+   }
+   load();
+ }
+
+ function jobCard(row){
+   const card=h('article',undefined,'erp-educbank-job'),heading=h('div',undefined,'erp-educbank-job-heading'),badges=h('div',undefined,'erp-educbank-job-badges');
+   const paused=Number(row.pausado)===1,high=Number(row.prioridade)===1;
+   const cancelling=row.situacao_lancamento==='cancelado'&&row.status_remoto!=='Canceled'&&row.status!=='ignorado';
+   const label=row.status_remoto==='Canceled'?'Fatura cancelada':statuses[row.status]||row.status;
+   badges.append(h('span',label,'erp-badge erp-educbank-status-'+row.status));
+   if(paused)badges.append(h('span','Pausado','erp-badge'));
+   if(high)badges.append(h('span','Prioridade alta','erp-badge'));
+   if(cancelling)badges.append(h('span','Cancelamento solicitado','erp-badge'));
+   heading.append(h('strong',(row.tipo==='matricula'?'Matrícula':'Fatura')+' #'+row.external_id),badges);
+   const fields=[['Aluno',studentName(row)],['Tentativas',row.tentativas]];
+   if(row.status_remoto)fields.push(['Situação no Educbank',remoteStates[row.status_remoto]||row.status_remoto]);
+   if(row.idremoto)fields.push(['ID Educbank',row.idremoto]);
+   if(row.proxima_tentativa)fields.push(['Próxima tentativa',localTime(row.proxima_tentativa)]);
+   card.append(heading,detailsPanel(fields));
+   if(row.erro)card.append(h('p',row.erro,'erp-feedback error'));
+   if(row.situacao_lancamento!=='cancelado'&&row.status_remoto!=='Canceled'&&row.url_fatura&&/^https:\/\//.test(row.url_fatura)){
+     const a=h('a','Abrir fatura');a.href=row.url_fatura;a.target='_blank';a.rel='noopener noreferrer';card.append(a);
+   }
+   const actions=h('div',undefined,'ederp-tools');
+   const update=(label,command,message)=>{
+     const b=button(label,()=>action(b,async()=>{await api('fila/'+row.idintegracao+'/controle',{acao:command});notice.textContent=message;await listing();}));
+     b.className='erp-secondary';return b;
+   };
+   actions.append(button('Ver histórico',()=>history(row)),
+     update(paused?'Retomar envio':'Pausar envio',paused?'retomar':'pausar',paused?'Envio retomado.':'Envio pausado.'),
+     update(high?'Voltar à prioridade normal':'Priorizar envio',high?'prioridade_normal':'priorizar',high?'Prioridade normal restaurada.':'Prioridade alta aplicada.'));
+   if(['erro','revisao','ignorado'].includes(row.status)){
+     const retry=button('Reprocessar',()=>action(retry,async()=>{
+       const response=await api('fila/'+row.idintegracao+'/reprocessar',{});
+       notice.textContent=response.ignorado?'Registro ignorado.':response.pausado?'Registro reenfileirado e pausado.':'Registro reenfileirado.';
+       await listing();
+     }));
+     actions.append(retry);
+   }
+   card.append(actions);return card;
+ }
+
+ async function listing(){
+   const turn=++serial;prev.disabled=next.disabled=refresh.disabled=true;
+   try{
+     const data=await api('fila?'+new URLSearchParams({page,status:filter.value,search:term}));
+     if(turn!==serial)return;
+     queuePaused=Boolean(data.pausada);pauseQueue.textContent=queuePaused?'Retomar fila':'Pausar fila';
+     queueStatus.textContent=queuePaused?'Fila pausada':'Fila disponível';
+     results.replaceChildren(...data.items.map(jobCard));
+     if(!data.items.length)results.append(h('p','Nenhum envio nesta consulta.'));
+     info.textContent='Página '+page+' · '+data.total+' envios';prev.disabled=page===1;next.disabled=page*20>=data.total;
+   }catch(e){if(turn===serial)results.replaceChildren(h('p',e.message,'erp-feedback error'));}
+   finally{if(turn===serial)refresh.disabled=false;}
+ }
  await listing();
 }
 window.EDERPEducbank={settings};

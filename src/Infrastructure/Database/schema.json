@@ -3987,6 +3987,8 @@
       "status": "varchar(20) NOT NULL DEFAULT 'pendente'",
       "geracao": "bigint(20) unsigned NOT NULL DEFAULT 1",
       "tentativas": "int unsigned NOT NULL DEFAULT 0",
+      "pausado": "tinyint unsigned NOT NULL DEFAULT 0",
+      "prioridade": "tinyint unsigned NOT NULL DEFAULT 0",
       "hash_sincronizado": "varchar(64) DEFAULT NULL",
       "identidade_hash": "varchar(64) DEFAULT NULL",
       "status_remoto": "varchar(40) DEFAULT NULL",

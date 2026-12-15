@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace EducacionalERP\Application;
 use EducacionalERP\Domain\Store;
 use EducacionalERP\Domain\{Input, Money, RuleViolation};
-use EducacionalERP\Infrastructure\WordPress\Accounts;
+use EducacionalERP\Infrastructure\WordPress\{Access,Accounts};
 final class FinanceService
 {
     public function __construct(private Store $db, private Operations $operations) {}
@@ -127,13 +127,41 @@ final class FinanceService
             return ['idajuste'=>(string)$adjustment,'saldo_aberto'=>Money::format($balance)];
         }));
     }
-    /** Caller holds the student lock. Paid amounts and overdue balances remain intact. */
-    public static function cancelFutureInside(Store $db,int $enrollment,string $reason,string $key):void
+    public function cancel(int $id,array $data,string $key):array
     {
+        if(!Access::canDeleteFinancial())throw new RuleViolation('Sem permissão para cancelar lançamentos financeiros.');
+        $version=Input::id($data['versao']??null);
+        $reason=Input::text($data['motivo']??null,2000);
+        return $this->db->atomic(fn()=>$this->operations->run($key,'cancelar_lancamento',['idlancamento'=>$id]+$data,function()use($id,$version,$reason,$key){
+            [$title]=$this->lockTitle($id,true);
+            if((int)$title['codcoligada']!==Coligadas::current())throw new RuleViolation('Lançamento de outra coligada.');
+            if((int)$title['versao']!==$version)throw new RuleViolation('Lançamento alterado. Atualize a listagem.');
+            if($title['status']!=='aberto'||Money::cents($title['saldo_aberto'])<=0||Money::cents($title['valor_baixa'])!==0)
+                throw new RuleViolation('Selecione um lançamento em aberto sem pagamentos.');
+            self::cancelBalance($this->db,$title,$reason,'cancelar',$key);
+            return ['idlancamento'=>(string)$id,'status'=>'cancelado'];
+        }));
+    }
+
+    private static function cancelBalance(Store $db,array $title,string $reason,string $action,string $key):void
+    {
+        $id=(int)$title['idlancamento'];
+        $db->update('lancamentos',$id,['status'=>'cancelado','valor_cancelado'=>$title['saldo_aberto'],'saldo_aberto'=>'0.00','cancelado_em'=>gmdate('Y-m-d H:i:s'),'motivo_cancelamento'=>$reason]);
+        $db->audit('lancamentos',$id,$action,$title,$db->get('lancamentos',$id),$key);
+    }
+
+    /** Caller holds the student lock. A transfer uses the date of the request as the cut-off. */
+    public static function cancelFutureInside(Store $db,int $enrollment,string $reason,string $key,?string $transferDate=null):void
+    {
+        $dateFilter=$transferDate===null
+            ?"l.vencimento>=%s AND l.status<>'cancelado'"
+            :"l.vencimento>%s AND l.status='aberto' AND CAST(l.valor_baixa AS DECIMAL(15,2))=0";
         $contracts=$db->rows('SELECT * FROM '.$db->table('contratos').' WHERE idmatricula=%d ORDER BY idcontrato FOR UPDATE',[$enrollment]);
         foreach($contracts as $contract){
-            $titles=$db->rows('SELECT l.* FROM '.$db->table('lancamentos').' l JOIN '.$db->table('parcelas').' p ON p.idparcela=l.idparcela WHERE p.idcontrato=%d AND l.excluido_em IS NULL AND l.vencimento>=%s AND l.saldo_aberto>0 AND l.status<>\'cancelado\' ORDER BY l.idlancamento FOR UPDATE',[(int)$contract['idcontrato'],Input::today()]);
-            foreach($titles as $title){if(Money::cents($title['saldo_aberto'])<=0)continue;$id=(int)$title['idlancamento'];$db->update('lancamentos',$id,['status'=>'cancelado','valor_cancelado'=>$title['saldo_aberto'],'saldo_aberto'=>'0.00','cancelado_em'=>gmdate('Y-m-d H:i:s'),'motivo_cancelamento'=>$reason]);$db->audit('lancamentos',$id,'cancelar_saldo_futuro',$title,$db->get('lancamentos',$id),$key);}
+            $titles=$db->rows('SELECT l.* FROM '.$db->table('lancamentos').' l JOIN '.$db->table('parcelas').' p ON p.idparcela=l.idparcela WHERE p.idcontrato=%d AND l.excluido_em IS NULL AND '.$dateFilter.' AND l.saldo_aberto>0 ORDER BY l.idlancamento FOR UPDATE',[(int)$contract['idcontrato'],$transferDate??Input::today()]);
+            foreach($titles as $title){
+                if(Money::cents($title['saldo_aberto'])>0)self::cancelBalance($db,$title,$reason,'cancelar_saldo_futuro',$key);
+            }
             if(!(int)$contract['parcelas_geradas']&&$contract['status']!=='cancelado'){$db->update('contratos',(int)$contract['idcontrato'],['status'=>'cancelado']);$db->audit('contratos',(int)$contract['idcontrato'],'cancelar_pendente',$contract,$db->get('contratos',(int)$contract['idcontrato']),$key);}
         }
     }
