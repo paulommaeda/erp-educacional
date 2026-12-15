@@ -59,6 +59,11 @@ final class FinancialDeletion
         $paid=FinancialStatus::value($title)==='baixado'||Money::cents($title['valor_baixa'])>0||in_array($title['status'],['quitado','baixado','pago'],true);
         $payment=$this->db->row('SELECT b.idbaixa FROM '.$this->db->table('baixas').' b WHERE b.idlancamento=%d AND NOT EXISTS (SELECT 1 FROM '.$this->db->table('baixa_estornos').' e WHERE e.idbaixa=b.idbaixa) LIMIT 1',[$id]);
         if(($paid||$payment)&&!Access::isAdmin())throw new RuleViolation('Somente o administrador do WordPress pode excluir lançamentos pagos ou com baixa parcial.');
+        if($title['status']==='cancelado'&&$this->db->row('SELECT idintegracao FROM '.$this->db->table('educbank_fila').
+            " WHERE tipo='fatura' AND idlancamento=%d AND (idremoto IS NOT NULL OR identidade_hash IS NOT NULL)
+            AND (status_remoto IS NULL OR status_remoto<>'Canceled') LIMIT 1",[$id])){
+            throw new RuleViolation('Confira o cancelamento da fatura na fila do Educbank antes de excluir o lançamento.');
+        }
         return $title;
     }
 

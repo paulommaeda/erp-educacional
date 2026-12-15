@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.92
+Stable tag: 0.19.93
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,11 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.93 =
+* Cancelamento auditável de lançamentos em aberto com cancelamento das faturas vinculadas no Educbank.
+* Transferências externas usam a data da solicitação para cancelar cobranças posteriores sem pagamento.
+* Fila Educbank com busca, histórico por registro, pausa da fila e pausa, prioridade e reprocessamento individuais.
 
 = 0.19.92 =
 * Download de atendimentos em PDF com logo e rodapé dos contratos.

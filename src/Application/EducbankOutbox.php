@@ -40,6 +40,7 @@ final class EducbankOutbox
         $full=$this->studentHasFullScholarship((int)$m['idaluno']);
         $this->putEnrollment($m,$s,$full);
         if($invoices)foreach($this->titles('c.idmatricula',$id) as $row){
+            if($row['status']==='cancelado')continue;
             $title=(int)$row['idlancamento'];
             $this->put($m,$s,'fatura',$title,$title,(bool)$row['assinado'],$full||(bool)$row['integral']);
         }
@@ -47,12 +48,32 @@ final class EducbankOutbox
     public function invoice(int $id):void
     {
         $r=$this->titles('l.idlancamento',$id)[0]??null;if(!$r)return;
+        if($r['status']==='cancelado'){
+            $this->queueCancellation($id);
+            return;
+        }
         $m=$this->db->get('matriculas',(int)$r['idmatricula']);if(!empty($m['excluido_em']))return;$s=Settings::read((int)$m['codcoligada']);if(!$s['ativo'])return;
         // A fresh bill always depends on the enrollment, including deferred renewal installments.
         $full=$this->studentHasFullScholarship((int)$m['idaluno']);
         $this->putEnrollment($m,$s,$full);
         $this->put($m,$s,'fatura',$id,$id,(bool)$r['assinado'],$full||(bool)$r['integral']);
     }
+    /** Keep cancellation intents even while their original environment is disabled. */
+    private function queueCancellation(int $title):void
+    {
+        $table=$this->db->table('educbank_fila');
+        $jobs=$this->db->rows("SELECT * FROM $table WHERE tipo='fatura' AND idlancamento=%d ORDER BY idintegracao FOR UPDATE",[$title]);
+        foreach($jobs as $job){
+            if($job['status_remoto']==='Canceled')continue;
+            $known=$job['idremoto']||$job['identidade_hash'];
+            $id=(int)$job['idintegracao'];
+            $this->db->update('educbank_fila',$id,['status'=>$known?'pendente':'ignorado','geracao'=>(int)$job['geracao']+1,
+                'erro'=>null,'proxima_tentativa'=>null,'tentativas'=>0]);
+            $this->db->audit('educbank_fila',$id,'solicitar_cancelamento',null,
+                ['status'=>$known?'pendente':'ignorado','detalhe'=>$known?'Cancelamento solicitado pelo ERP.':'Lançamento cancelado antes do envio da fatura.'],'');
+        }
+    }
+
     private function putEnrollment(array $m,array $s,bool $full):void
     {
         $id=(int)$m['idmatricula'];
@@ -87,7 +108,7 @@ final class EducbankOutbox
     }
     private function titles(string $column,int $id):array
     {
-        return $this->db->rows('SELECT l.idlancamento,c.idmatricula,CASE WHEN '.self::SIGNED_CONTRACT.' THEN 1 ELSE 0 END AS assinado,CASE WHEN '.self::ACTIVE_CONTRACT.' AND '.self::COVERED_TOTAL.' THEN 1 ELSE 0 END AS integral FROM '.$this->db->table('lancamentos').' l JOIN '.$this->db->table('parcelas').' p ON p.idparcela=l.idparcela JOIN '.$this->db->table('contratos').' c ON c.idcontrato=p.idcontrato WHERE '.$column.'=%d AND l.excluido_em IS NULL',[$id]);
+        return $this->db->rows('SELECT l.idlancamento,l.status,c.idmatricula,CASE WHEN '.self::SIGNED_CONTRACT.' THEN 1 ELSE 0 END AS assinado,CASE WHEN '.self::ACTIVE_CONTRACT.' AND '.self::COVERED_TOTAL.' THEN 1 ELSE 0 END AS integral FROM '.$this->db->table('lancamentos').' l JOIN '.$this->db->table('parcelas').' p ON p.idparcela=l.idparcela JOIN '.$this->db->table('contratos').' c ON c.idcontrato=p.idcontrato WHERE '.$column.'=%d AND l.excluido_em IS NULL',[$id]);
     }
     private function put(array $m,array $s,string $type,int $local,?int $title,bool $signed,bool $excluded):void
     {

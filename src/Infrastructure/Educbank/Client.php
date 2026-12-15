@@ -20,6 +20,7 @@ final class Client
         if(is_wp_error($response))throw new RuleViolation('Sem confirmação de resposta do Educbank. O próximo envio consultará o identificador externo antes de criar.');
         $code=(int)wp_remote_retrieve_response_code($response);$data=json_decode(wp_remote_retrieve_body($response),true);
         if($code<200||$code>=300)throw new RuleViolation(ResponseError::message($code,$method,$path,$data,$token));
+        if($method==='POST'&&str_ends_with($path,'/cancel')&&trim(wp_remote_retrieve_body($response))==='')return [];
         if(!is_array($data))throw new RuleViolation('Educbank não retornou um objeto JSON válido.');return $data;
     }
     public static function uuid(mixed $v):string

@@ -14,7 +14,7 @@ final class EducbankInvoiceStatus
         foreach($groups as $company=>$ids){
             $s=Settings::read($company);$scope=Settings::scope($s);$scopes[$company]=$s;
             $args=[$company,$s['ambiente'],$scope['tenant'],...array_keys($ids)];
-            $rows=$this->db->rows('SELECT idlancamento,idremoto,status,status_remoto,url_fatura FROM '.$this->db->table('educbank_fila')." WHERE codcoligada=%d AND ambiente=%s AND tenant=%s AND tipo='fatura' AND idlancamento IN (".implode(',',array_fill(0,count($ids),'%d')).')',$args);
+            $rows=$this->db->rows('SELECT idlancamento,idremoto,identidade_hash,status,status_remoto,url_fatura,pausado FROM '.$this->db->table('educbank_fila')." WHERE codcoligada=%d AND ambiente=%s AND tenant=%s AND tipo='fatura' AND idlancamento IN (".implode(',',array_fill(0,count($ids),'%d')).')',$args);
             foreach($rows as $r)$jobs[$company][(int)$r['idlancamento']]=$r;
         }
         foreach($titles as &$t){
@@ -29,16 +29,27 @@ final class EducbankInvoiceStatus
                 if(!$integrated||in_array($t['status'],['baixado','quitado','cancelado'],true)||in_array($job['status_remoto']??'',['Paid','Canceled'],true))$t['url_fatura']=null;
                 unset($t['educbank']);continue;
             }
-            $message=$integrated?'Fatura confirmada no Educbank.':match($state){
+            $cancellation=null;
+            if($t['status']==='cancelado'){
+                $t['url_fatura']=null;
+                $cancellation=match(true){
+                    ($job['status_remoto']??null)==='Canceled'=>'Cancelado no Educbank',
+                    in_array($state,['erro','revisao'],true)=>'Conferir cancelamento',
+                    !empty($job['pausado'])=>'Cancelamento pausado',
+                    !empty($job['idremoto'])||!empty($job['identidade_hash'])=>'Cancelamento pendente',
+                    default=>'Sem fatura no Educbank',
+                };
+            }
+            $message=$cancellation??($integrated?'Fatura confirmada no Educbank.':match($state){
                 'pendente'=>'Aguardando envio ou atualização no Educbank.',
                 'erro'=>'O envio ou a atualização no Educbank apresentou erro.',
                 'revisao'=>'A integração desta fatura precisa de conferência.',
                 'ignorado'=>'Esta fatura não foi enviada ao Educbank.',
                 'sincronizado'=>'A confirmação da fatura no Educbank está incompleta.',
                 default=>Settings::scope($s)['tenant']===''?'Educbank não configurado nesta coligada.':'Fatura ainda não enfileirada para este ambiente.',
-            };
+            });
             if(!$s['ativo'])$message.=' Envios automáticos desativados.';
-            $t['educbank']=['integrado'=>$integrated,'situacao'=>$state,'ambiente'=>$s['ambiente'],'mensagem'=>$message];
+            $t['educbank']=['integrado'=>$integrated,'situacao'=>$state,'ambiente'=>$s['ambiente'],'mensagem'=>$message,'cancelamento'=>$cancellation];
         }unset($t);return $titles;
     }
 }

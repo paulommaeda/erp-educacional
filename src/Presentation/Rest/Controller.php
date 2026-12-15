@@ -173,11 +173,14 @@ final class Controller
         $this->route('/educbank/configuracao','GET',fn()=>Access::isAdmin(),fn()=>$educbank->settings());
         $this->route('/educbank/configuracao','POST',fn()=>Access::isAdmin(),fn($r)=>$educbank->save($this->payload($r)));
         $this->route('/educbank/mapeamentos','GET',fn()=>Access::isAdmin(),fn($r)=>$educbank->mappings((int)($r->get_param('codperiodo')??0)));
-        $this->route('/educbank/fila','GET',fn()=>Access::isAdmin(),fn($r)=>$educbank->listing((int)($r->get_param('page')?:1),(string)($r->get_param('status')??'')));
+        $this->route('/educbank/fila','GET',fn()=>Access::isAdmin(),fn($r)=>$educbank->listing((int)($r->get_param('page')?:1),(string)($r->get_param('status')??''),(string)($r->get_param('search')??'')));
         $this->route('/educbank/testar','POST',fn()=>Access::isAdmin(),fn()=>$educbank->test());
         $this->route('/educbank/enfileirar','POST',fn()=>Access::isAdmin(),fn($r)=>$educbank->backlog($this->payload($r),$this->key($r)));
         $this->route('/educbank/processar','POST',fn()=>Access::isAdmin(),fn()=>$educbank->process(\EducacionalERP\Application\Coligadas::current(),3));
         $this->route('/educbank/fila/'.$id.'/reprocessar','POST',fn()=>Access::isAdmin(),fn($r)=>$educbank->retry((int)$r['id']));
+        $this->route('/educbank/fila/'.$id.'/controle','POST',fn()=>Access::isAdmin(),fn($r)=>$educbank->control((int)$r['id'],$this->payload($r)));
+        $this->route('/educbank/fila/'.$id.'/historico','GET',fn()=>Access::isAdmin(),fn($r)=>$educbank->history((int)$r['id'],(int)($r->get_param('page')?:1)));
+        $this->route('/educbank/fila/controle','POST',fn()=>Access::isAdmin(),fn($r)=>$educbank->controlQueue($this->payload($r)));
         $microsoft=new \EducacionalERP\Application\Microsoft365Accounts($this->db);
         $admin=fn()=>Access::isAdmin();
         $this->route('/microsoft365/configuracao','GET',$admin,fn($r)=>$microsoft->dashboard((int)($r->get_param('page')?:1)));
@@ -356,6 +359,7 @@ final class Controller
         $this->route('/alunos/'.$id.'/trocas-responsavel-financeiro','POST',$cap('erp_trocar_responsavel_financeiro'),fn($r)=>$this->finance->changeGuardian((int)$r['id'],$this->payload($r),$this->key($r)));
         $this->route('/lancamentos/'.$id.'/baixas','POST',$cap('erp_baixar_lancamentos'),fn($r)=>$this->finance->pay((int)$r['id'],$this->payload($r),$this->key($r)));
         $financialDeletion=new \EducacionalERP\Application\FinancialDeletion($this->db,new Operations($this->db));
+        $this->route('/lancamentos/'.$id.'/cancelar','POST',fn()=>Access::canDeleteFinancial(),fn($r)=>$this->finance->cancel((int)$r['id'],$this->payload($r),$this->key($r)));
         $this->route('/lancamentos/'.$id.'/excluir','POST',fn()=>Access::canDeleteFinancial(),fn($r)=>$financialDeletion->remove((int)$r['id'],$this->payload($r),$this->key($r)));
         $this->route('/lancamentos/excluir-lote','POST',fn()=>Access::canDeleteFinancial(),fn($r)=>$financialDeletion->removeBatch($this->payload($r),$this->key($r)));
         $this->route('/lancamentos/'.$id.'/editar','POST',$cap('erp_ajustar_lancamentos'),fn($r)=>$this->finance->edit((int)$r['id'],$this->payload($r),$this->key($r)));
