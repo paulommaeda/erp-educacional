@@ -3,6 +3,11 @@
   const root=document.querySelector('[data-erp-contracts]');if(!root)return;
   const canContracts=!!(EDERP.caps?.admin||EDERP.caps?.contracts)&&root.dataset.erpContracts!=='discounts',canDiscounts=!!(EDERP.caps?.admin||EDERP.caps?.discounts);if(!canContracts&&!canDiscounts){root.textContent='Sem permissão para gerenciar contratos ou descontos.';return;}
   const canReprice=!!(EDERP.caps?.admin||EDERP.caps?.contracts);
+  const canReschedule=canContracts&&!!(EDERP.caps?.admin||EDERP.caps?.editFinance);
+  const signable=c=>['ativo','replanejamento'].includes(c.status);
+  const statusLabel=c=>c.status==='cancelado'?'Cancelado':c.status==='replanejamento'
+    ?(c.assinado_em?'Replanejamento a conferir':'Proposta de replanejamento')
+    :Number(c.parcelas_geradas)?'Parcelas geradas':'Aguardando parcelas';
   const h=(tag,text,cls)=>{const n=document.createElement(tag);if(text instanceof Node)n.append(text);else if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   const studentName=c=>window.EDERPRecordLinks?.student(c.idaluno,c.aluno)??c.aluno;
   const button=(text,fn,cls='')=>{const n=h('button',text,cls);n.type='button';n.onclick=fn;return n;};
@@ -46,7 +51,7 @@
   tabs.setAttribute('aria-label','Áreas de contratos');tabs.append(listTab);if(canContracts)tabs.append(modelsTab,addendaTab);else tabs.hidden=true;root.append(tabs,notice,listPanel,modelPanel,addendaPanel);
   const searchForm=h('form',undefined,'erp-contract-filters');
   const search=field('search','Buscar por aluno, RA ou contrato','','search',false);
-  const status=choice('status','Situação',[['','Todas'],['ativo','Ativos'],['pendente','Aguardando parcelas'],['cancelado','Cancelados']]);
+  const status=choice('status','Situação',[['','Todas'],['ativo','Ativos'],['pendente','Aguardando parcelas'],['replanejamento','Propostas de replanejamento'],['cancelado','Cancelados']]);
   const signatureFilter=choice('assinatura','Assinatura',[['','Todos'],['assinado','Todos os assinados'],['nao_assinado','Todos os não assinados'],
     ...(canContracts?Object.entries(signatureStates):[])]);
   signatureFilter.input.setAttribute('aria-label','Assinatura');
@@ -79,7 +84,7 @@
   listPanel.append(list,pagination);
   const signatureLabels={preparado:'Envio a confirmar',draft:'Rascunho',sent:'Convite solicitado',viewed:'Visualizado',signed:'Assinado',cancelled:'Cancelado',expired:'Expirado',rejeitado:'Envio recusado'};
   const pendingSignature=new Set(['preparado','draft','sent','viewed']);
-  const canRemind=(c,envio)=>c.status==='ativo'&&!c.assinado_em&&['sent','viewed'].includes(envio?.situacao);
+  const canRemind=(c,envio)=>signable(c)&&!c.assinado_em&&['sent','viewed'].includes(envio?.situacao);
   const canSend=c=>c.status==='ativo'&&!c.assinado_em&&!['draft','sent','viewed'].includes(c.envio_assinatura?.situacao);
   const canCheck=c=>!!c.envio_assinatura&&c.envio_assinatura.situacao!=='rejeitado';
   const selectable=c=>canSend(c)||canCheck(c);
@@ -168,7 +173,7 @@
       who.append(h('span',studentName(c)),h('small','RA '+c.ra));
       school.dataset.label='Período e turma';school.append(h('span',c.periodo),h('small',c.turma));
       terms.dataset.label='Condições';terms.append(h('strong',money(c.valor_liquido_total)),h('small',c.quantidade_parcelas+' parcelas · '+date(c.primeiro_vencimento)));
-      state.dataset.label='Situação';state.append(h('span',c.status==='cancelado'?'Cancelado':Number(c.parcelas_geradas)?'Parcelas geradas':'Aguardando parcelas','erp-contract-badge'));
+      state.dataset.label='Situação';state.append(h('span',statusLabel(c),'erp-contract-badge'));
       const envio=c.envio_assinatura;
       const dispatch=h('td');dispatch.dataset.label=canContracts?'Envio para assinatura':'Assinatura';
       const currentStatus=c.assinatura_situacao||(c.assinado_em?'assinado_registrado':canContracts?'nao_enviado':'nao_assinado');
@@ -183,8 +188,9 @@
         if(canRemind(c,envio))actionsForContract.push(button('Enviar lembrete',()=>openReminder(c)));
         if(c.status==='ativo')actionsForContract.push(button('Editar',()=>editContract(c.idcontrato)));
         if(c.status==='ativo')actionsForContract.push(button('Regerar ou trocar plano',()=>openRepricing(c)));
+        if(c.status==='ativo'&&canReschedule)actionsForContract.push(button('Replanejar parcelas',()=>openReschedule(c)));
         if(canChangeCompetence(c))actionsForContract.push(button('Ajustar competência',()=>openCompetence(c)));
-        actionsForContract.push(button('Excluir',()=>removeContract(c.idcontrato),'erp-contract-danger'));
+        if(c.status!=='replanejamento')actionsForContract.push(button('Excluir',()=>removeContract(c.idcontrato),'erp-contract-danger'));
       }
       if(canContracts&&canDiscounts&&c.status==='ativo')actionsForContract.push(button('Bolsas e descontos',()=>window.EDERPContractDiscounts.open(c.idaluno,c.idcontrato,load).catch(e=>{notice.textContent=e.message;})));
       if(actionsForContract.length)actions.append(window.EDERPActionMenu.create(actionsForContract,root,'Ações do contrato '+c.numero));
@@ -266,7 +272,7 @@
         ['Descontos incondicionais',money(c.desconto_incondicional_total)+' · '+amountRange(c,'desconto_parcela')+' por parcela'],
         ['Pontualidade',(c.pontualidade_total===null?'—':money(c.pontualidade_total))+' · '+amountRange(c,'pontualidade')+' por parcela'],
         ['Valor pago',money(c.valor_pago)],['Saldo em aberto',money(c.saldo_aberto)],
-        ['Situação',c.status==='cancelado'?'Cancelado':Number(c.parcelas_geradas)?'Parcelas geradas':'Aguardando parcelas'],
+        ['Situação',statusLabel(c)],
         ['Assinado',c.assinado_em?'Sim · '+date(c.assinado_em):'Não']
       ]){
         const item=h('div');item.append(h('dt',label),h('dd',value));facts.append(item);
@@ -316,6 +322,9 @@
       if(c.status==='ativo'&&canReprice){
         actions.append(button('Regerar ou trocar plano',()=>{m.dialog.close();openRepricing(c);}));
       }
+      if(c.status==='ativo'&&canReschedule){
+        actions.append(button('Replanejar parcelas',()=>{m.dialog.close();openReschedule(c);}));
+      }
       if(canChangeCompetence(c)){
         actions.append(button('Ajustar competência',()=>{m.dialog.close();openCompetence(c);},'erp-secondary'));
       }
@@ -352,6 +361,81 @@
       });
       form.querySelector('button[type=submit]').textContent='Salvar competência';
     }catch(e){if(m.dialog.isConnected)m.status.textContent=e.message;}
+  }
+  async function openReschedule(c){
+    const m=modal('Replanejar parcelas · '+c.numero),path='contratos/'+c.idcontrato+'/replanejamento';
+    m.status.textContent='Consultando o contrato...';
+    try{
+      const current=await api(path);
+      if(!m.dialog.isConnected)return;
+      m.status.textContent='';
+      const form=h('form',undefined,'ederp-form erp-contract-form');
+      const count=field('quantidade_parcelas','Número de parcelas',current.quantidade_parcelas,'number');
+      const today=EDERP.today||new Date().toLocaleDateString('sv-SE');
+      const first=field('primeiro_vencimento','Primeiro vencimento',current.primeiro_vencimento>=today?current.primeiro_vencimento:'','date');
+      first.input.min=today;
+      const plan=choice('idplano','Plano de pagamento',[['','Manter valor original do contrato'],...current.planos.map(row=>[row.idplano,row.nome+' · '+money(row.valor_anuidade)])]);
+      const reason=field('motivo','Motivo do replanejamento','','textarea');reason.input.maxLength=2000;
+      const result=h('section',undefined,'erp-reschedule-preview'),tools=h('div',undefined,'erp-contract-toolbar');
+      const preview=button('Ver prévia',loadPreview),confirm=h('button',current.assinado?'Preparar para assinatura':'Confirmar replanejamento');
+      confirm.type='submit';confirm.disabled=true;
+      const fields=[count.input,first.input,plan.input,reason.input];
+      let fingerprint='',quote=null,key='',saving=false;
+      tools.append(preview,confirm);
+      form.append(count.node,first.node,plan.node,reason.node,tools,result);
+      m.content.append(h('p',current.assinado
+        ?'O responsável assina a nova condição antes da substituição. Até lá, o contrato e as cobranças anteriores continuam vigentes.'
+        :'Ao confirmar, o ERP substitui o calendário e mantém o contrato anterior no histórico.'),form);
+      function values(){return {quantidade_parcelas:count.input.value,primeiro_vencimento:first.input.value,...(plan.input.value?{idplano:plan.input.value}:{})};}
+      function busy(value){
+        saving=value;m.dialog.dataset.busy=value?'1':'0';m.close.disabled=preview.disabled=value;
+        confirm.disabled=value||!quote;
+        fields.forEach(input=>input.disabled=value);
+      }
+      function reset(){quote=null;key='';fingerprint='';confirm.disabled=true;result.replaceChildren();}
+      for(const field of fields.slice(0,3))field.addEventListener('input',reset);
+      async function loadPreview(){
+        if(saving||!count.input.reportValidity()||!first.input.reportValidity())return;
+        reset();busy(true);m.status.textContent='Calculando parcelas...';
+        try{
+          quote=await api(path+'/previa',values());
+          const frame=h('div',undefined,'ederp-table-wrap'),table=h('table'),head=h('thead'),header=h('tr'),body=h('tbody');
+          for(const label of ['Parcela','Vencimento','Valor','Valor em dia']){const cell=h('th',label);cell.scope='col';header.append(cell);}
+          head.append(header);
+          for(const row of quote.parcelas){
+            const line=h('tr');for(const value of [row.numero,date(row.vencimento),money(row.valor),money(row.em_dia)])line.append(h('td',value));body.append(line);
+          }
+          table.append(head,body);frame.append(table);
+          result.replaceChildren(h('h3','Novo parcelamento'),
+            h('p','Total atual '+money(quote.valor_anterior)+' · Novo total '+money(quote.valor_novo)+' · Descontos incorporados '+money(quote.descontos)),frame);
+          m.status.textContent='';
+        }catch(error){m.status.textContent=error.message;}
+        finally{busy(false);}
+      }
+      form.onsubmit=async event=>{
+        event.preventDefault();if(saving||!quote||!form.reportValidity())return;
+        const body={...values(),previa:quote.previa,motivo:reason.input.value,confirmado:true};
+        const mark=JSON.stringify(body);if(mark!==fingerprint){fingerprint=mark;key=uuid();}
+        busy(true);m.status.textContent='Salvando replanejamento...';
+        try{
+          const replacement=await api(path,body,key);
+          m.dialog.close();
+          notice.textContent=replacement.aguarda_assinatura?'Proposta criada. Confira o documento e envie para assinatura.':'Parcelamento substituído.';
+          await load();await openContract(replacement.idcontrato);
+        }catch(error){m.status.textContent=error.message;}
+        finally{busy(false);}
+      };
+    }catch(error){if(m.dialog.isConnected)m.status.textContent=error.message;}
+  }
+  function endProposal(c,previous){
+    previous.dialog.close();
+    const m=modal('Encerrar proposta · '+c.numero),form=h('form',undefined,'ederp-form erp-contract-form');
+    const reason=field('motivo','Motivo','','textarea');reason.input.maxLength=2000;
+    form.append(h('p','A proposta fica no histórico. O contrato anterior segue vigente.'),reason.node);
+    m.content.append(form);
+    bind(m,form,'contratos/'+c.idcontrato+'/replanejamento/encerrar',()=>({versao:c.versao,motivo:reason.input.value}),async()=>{
+      notice.textContent='Proposta encerrada.';await load();
+    },'Encerrar proposta');
   }
   async function openRepricing(c){
     const m=modal('Regerar contrato '+c.numero);
@@ -411,9 +495,22 @@
     else if(c.status==='ativo'){
       signature.append(h('p','Confirme que este texto já foi assinado. Após registrar, a marcação e o texto serão permanentes. Bolsas, descontos e operações financeiras continuam disponíveis.'));
       const requestKey=uuid(),record=button('Registrar contrato assinado',async()=>{if(!check.checked||m.dialog.dataset.busy==='1')return;m.dialog.dataset.busy='1';record.disabled=check.disabled=m.close.disabled=true;m.status.textContent='Registrando assinatura...';try{await api('contratos/'+id+'/assinar',{versao:c.versao,confirmado:true},requestKey);m.dialog.close();notice.textContent='Contrato marcado como assinado. O texto está bloqueado permanentemente.';await load();await openContract(id);}catch(error){m.status.textContent=error.message;}finally{m.dialog.dataset.busy='0';record.disabled=!check.checked;check.disabled=m.close.disabled=false;}});record.disabled=true;check.onchange=()=>{record.disabled=!check.checked;};signature.append(record);
-    }else{check.disabled=true;signature.append(h('p','A assinatura é registrada em contratos ativos.'));}
+    }else{check.disabled=true;if(c.status!=='replanejamento')signature.append(h('p','A assinatura é registrada em contratos ativos.'));}
     const print=button('Imprimir contrato',()=>printContract(c,m,print));const tools=h('div',undefined,'erp-contract-toolbar');
-    tools.append(print,button('Termos aditivos',()=>{m.dialog.close();openAddenda(c);},'erp-secondary'));
+    tools.append(print);
+    if(c.status==='replanejamento'){
+      m.content.prepend(h('p',c.replanejamento_erro||statusLabel(c),'erp-contract-feedback'));
+      if(canReschedule){
+        tools.append(button('Encerrar proposta',()=>endProposal(c,m),'erp-secondary'));
+        if(c.assinado_em)tools.append(button('Aplicar replanejamento',async()=>{
+          try{
+            const result=await api('contratos/'+c.idcontrato+'/replanejamento/aplicar',{});
+            if(!result.aplicado){m.status.textContent=result.erro||'Confira a situação da proposta.';return;}
+            m.dialog.close();await load();await openContract(c.idcontrato);
+          }catch(error){m.status.textContent=error.message;}
+        }));
+      }
+    }else tools.append(button('Termos aditivos',()=>{m.dialog.close();openAddenda(c);},'erp-secondary'));
     m.content.append(signature,tools);signaturePanel(c,m);
   });}
 
@@ -568,7 +665,7 @@
       else if(data.automatico_pendente)body.append(h('p','O ERP está verificando os documentos para o envio automático.'));
       if(!data.configurado&&!rows.length){body.append(h('p','A integração de assinatura ainda precisa ser configurada para esta coligada.'));return;}
       const open=latest&&pendingSignature.has(latest.situacao);
-      if(data.configurado&&!(addendum?addendum.assinado_em:c.assinado_em)&&c.status==='ativo'&&(!open||latest.situacao==='preparado')){
+      if(data.configurado&&!(addendum?addendum.assinado_em:c.assinado_em)&&(addendum?c.status==='ativo':signable(c))&&(!open||latest.situacao==='preparado')){
         if(!open)sendKey=uuid();
         body.append(h('p','O responsável financeiro '+c.responsavel+(c.responsavel_email?' ('+c.responsavel_email+')':'')+' receberá o convite por e-mail.'),
           button(open?'Retomar envio':'Enviar PDF para assinatura',()=>run(async()=>refresh(await api(path+'/enviar',{versao:addendum?.versao??c.versao},sendKey)))));
@@ -606,7 +703,7 @@
     catch(error){feedbackNode.textContent=error.message;}
   }
 
-  function bind(m,form,path,payload,onDone){const save=h('button','Salvar'),status=feedback();save.type='submit';form.append(save,status);let signature='',key='';form.onsubmit=async e=>{e.preventDefault();if(m.dialog.dataset.busy==='1'||!form.reportValidity())return;try{const body=payload(),mark=JSON.stringify(body);if(mark!==signature){signature=mark;key=uuid();}m.dialog.dataset.busy='1';save.disabled=m.close.disabled=true;status.textContent='Salvando...';const result=await api(path,body,key);m.dialog.close();await onDone(result);}catch(e){status.textContent=e.message;status.setAttribute('role','alert');}finally{m.dialog.dataset.busy='0';save.disabled=m.close.disabled=false;}};}
+  function bind(m,form,path,payload,onDone,label='Salvar'){const save=h('button',label),status=feedback();save.type='submit';form.append(save,status);let signature='',key='';form.onsubmit=async e=>{e.preventDefault();if(m.dialog.dataset.busy==='1'||!form.reportValidity())return;try{const body=payload(),mark=JSON.stringify(body);if(mark!==signature){signature=mark;key=uuid();}m.dialog.dataset.busy='1';save.disabled=m.close.disabled=true;status.textContent='Salvando...';const result=await api(path,body,key);m.dialog.close();await onDone(result);}catch(e){status.textContent=e.message;status.setAttribute('role','alert');}finally{m.dialog.dataset.busy='0';save.disabled=m.close.disabled=false;}};}
   function editContract(id){return getContract(id,'Editar contrato',async(c,m)=>{const form=h('form',undefined,'ederp-form erp-contract-form'),number=field('numero','Número do contrato',c.numero),contractDate=field('data_contrato','Data do contrato',c.data_contrato,'date'),term=field('termo','Texto do contrato',c.termo_snapshot,'textarea'),version=field('versao_termo','Versão do termo',c.versao_termo),reason=field('motivo','Motivo da alteração','','textarea');number.input.maxLength=100;term.input.maxLength=40000;version.input.maxLength=40;reason.input.maxLength=2000;m.content.append(summary(c),form);form.append(number.node,contractDate.node);
     const financial=[];if(!Number(c.parcelas_geradas)&&!c.total_parcelas){for(const [name,label,type]of [...(c.mensalidade_base_total!=null?[['mensalidade_base_total','Anuidade sem o componente de pontualidade (R$)','text'],['desconto_base_total','Desconto manual total (R$)','text']]:[['valor_original_total','Valor original total (R$)','text'],['desconto_incondicional_total','Bolsa total (R$)','text']]),['quantidade_parcelas','Quantidade de parcelas','number'],['primeiro_vencimento','Primeiro vencimento','date']]){const f=field(name,label,c[name],type);form.append(f.node);financial.push(f);}}else form.append(h('p','As parcelas já foram geradas. Use o Financeiro para ajustar os lançamentos.'));
     const format=choice('formato_texto','Formato do texto',[['auto','Identificar automaticamente'],['html','HTML'],['texto','Texto simples']]);format.input.value=c.formato_texto==='html'?'html':'auto';const select=choice('idmodelo','Texto do contrato',[['','Manter ou editar o texto atual']]);if(c.assinado_em)form.append(h('p','Texto assinado: redação, versão e modelo estão bloqueados permanentemente. Os demais dados seguem suas permissões.'));else form.append(select.node,format.node,term.node,version.node,h('p',htmlHint),h('p','Ao alterar o texto, informe uma nova versão. Aplicar um modelo substitui o texto deste contrato.'));form.append(reason.node);

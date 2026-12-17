@@ -10,7 +10,7 @@ final class Contracts
 {
     public function __construct(private Store $db,private Operations $ops) {}
     public static function summary(array $contract):array {return array_intersect_key($contract,array_flip(['idcontrato','numero','codcoligada','status','quantidade_parcelas','primeiro_vencimento','valor_liquido_total','parcelas_geradas','versao','assinado_em']));}
-    private const LIST_COLUMNS='c.idcontrato,c.numero,c.versao,c.status,c.assinado_em,c.parcelas_geradas,c.valor_liquido_total,c.quantidade_parcelas,c.primeiro_vencimento,a.idaluno,a.ra,p.nome AS aluno,t.nome AS turma,pl.codigo AS periodo';
+    private const LIST_COLUMNS='c.idcontrato,c.numero,c.versao,c.status,c.assinado_em,c.parcelas_geradas,c.valor_liquido_total,c.quantidade_parcelas,c.primeiro_vencimento,c.idcontrato_substituido,c.replanejamento_erro,a.idaluno,a.ra,p.nome AS aluno,t.nome AS turma,pl.codigo AS periodo';
     private const SUMMARY_COLUMNS=',c.valor_original_total,c.desconto_incondicional_total,c.pontualidade_snapshot,c.codcoligada';
     private const SIGNATURE_STATES=['nao_enviado','automatico_pendente','automatico_erro','preparado','draft','sent','viewed','assinado_eletronico',
         'assinado_registrado','revisao_assinada','rejeitado','expired','cancelled'];
@@ -77,7 +77,7 @@ final class Contracts
         $search=trim((string)($query['search']??''));if(strlen($search)>191)throw new RuleViolation('Busca muito longa.');
         if($search!==''){$from.=' AND (c.numero LIKE %s OR p.nome LIKE %s OR a.ra LIKE %s)';$term='%'.addcslashes($search,'_%\\').'%';array_push($args,$term,$term,$term);}
         if(!empty($query['idaluno'])){$from.=' AND m.idaluno=%d';$args[]=Input::id($query['idaluno']);}
-        $status=(string)($query['status']??'');if($status!==''&&!in_array($status,['ativo','cancelado','pendente'],true))throw new RuleViolation('Situação de contrato inválida.');
+        $status=(string)($query['status']??'');if($status!==''&&!in_array($status,['ativo','cancelado','pendente',ContractRescheduling::PENDING],true))throw new RuleViolation('Situação de contrato inválida.');
         if($status==='pendente')$from.=" AND c.status='ativo' AND c.parcelas_geradas=0";elseif($status!==''){$from.=' AND c.status=%s';$args[]=$status;}
         $signature=$query['assinatura']??'';
         if($signatureState!==null&&in_array($signature,self::SIGNATURE_STATES,true)){
@@ -194,6 +194,9 @@ final class Contracts
         if(($data['confirmado']??false)!==true)throw new RuleViolation('Confirme a exclusão do contrato.');$reason=Input::text($data['motivo']??null,2000);$version=Input::id($data['versao']??null);
         return $this->db->atomic(fn()=>$this->ops->run($key,'excluir_contrato',['idcontrato'=>$id]+$data,function()use($id,$reason,$version,$key){
             $c=$this->contract($id,true);if((int)$c['versao']!==$version)throw new RuleViolation('Contrato alterado. Atualize a tela.');
+            if($c['status']===ContractRescheduling::PENDING)throw new RuleViolation('Use Encerrar proposta para preservar o histórico do replanejamento.');
+            if($this->db->row('SELECT idcontrato FROM '.$this->db->table('contratos').' WHERE idcontrato_substituido=%d AND excluido_em IS NULL LIMIT 1',[$id]))
+                throw new RuleViolation('O contrato de origem é preservado no histórico do replanejamento.');
             if($this->db->row('SELECT l.idlancamento FROM '.$this->db->table('lancamentos').' l JOIN '.$this->db->table('parcelas').' p ON p.idparcela=l.idparcela WHERE p.idcontrato=%d AND l.excluido_em IS NULL LIMIT 1 FOR UPDATE',[$id]))throw new RuleViolation('Exclua primeiro os lançamentos deste contrato na Gestão financeira. Há lançamentos vinculados ainda disponíveis.');
             $signatures=$this->db->table('assinatura_envios');$addenda=$this->db->table('contrato_aditivos');
             if($this->db->row("SELECT idaditivo FROM $addenda WHERE idcontrato=%d AND assinado_em IS NOT NULL LIMIT 1",[$id])

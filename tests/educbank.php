@@ -180,6 +180,36 @@ ec($db->get('educbank_fila',$last)['status']==='ignorado'&&!$db->get('educbank_f
 ec($GLOBALS['eb_remote']['invoice'][$transferJobs[2]['idremoto']]['state']==='Canceled'&&$GLOBALS['eb_remote']['invoice'][$transferJobs[1]['idremoto']]['state']==='Pending','Educbank cancela apenas a fatura sem pagamento após a data de transferência');
 unset($GLOBALS['ederp_fixture_time']);
 
+// A replanned invoice must never coexist remotely with an issued invoice it substitutes.
+$queuePerson=ea('pessoas',['email'=>'fixture-educbank-replan@example.test','nome'=>'Aluno Replanejamento','data_nascimento'=>'2016-01-01']);
+$queueStudent=ea('alunos',['codpessoa'=>$queuePerson,'ra'=>'EB-REPLAN']);
+$cat->link($queueStudent,['codpessoa_responsavel'=>$rf,'parentesco'=>'mae','responsavel_financeiro'=>1],ek());
+$queueCase=$flow->batch(['codperiodo'=>$period,'idturma'=>$class,'alunos'=>[$queueStudent],'quantidade_parcelas'=>2,'primeiro_vencimento'=>'2028-02-10'],ek())['items'][0];
+$oldContract=(int)$queueCase['idcontrato'];
+signE($oldContract);
+$integration->process(1,10);
+$jobsBefore=array_values(array_filter(jobs('fatura'),fn($row)=>(int)$row['idmatricula']===(int)$queueCase['idmatricula']));
+ec(count($jobsBefore)===2&&!in_array(null,array_column($jobsBefore,'idremoto'),true),'Faturas do plano antigo foram emitidas antes do replanejamento');
+$integration->control((int)$jobsBefore[0]['idintegracao'],['acao'=>'pausar']);
+$rescheduling=new EducacionalERP\Application\ContractRescheduling($db,$ops);
+$dates=['quantidade_parcelas'=>1,'primeiro_vencimento'=>'2028-03-10'];
+$result=$rescheduling->create($oldContract,$dates+['previa'=>$rescheduling->preview($oldContract,$dates)['previa'],
+    'motivo'=>'Novo parcelamento','confirmado'=>true],ek());
+$replaced=(int)$result['idcontrato'];
+$db->update('contratos',$replaced,['assinado_em'=>'2026-12-17 12:00:00']);
+ec($rescheduling->activateSigned($replaced)['aplicado'],'Substituição assinada gera a nova cobrança local');
+$integration->process(1,10);
+$updatedJobs=array_values(array_filter(jobs('fatura'),fn($row)=>(int)$row['idmatricula']===(int)$queueCase['idmatricula']));
+$newJob=end($updatedJobs);
+ec(!$newJob['idremoto']&&str_contains($newJob['erro'],'cancelamento das faturas'),'Nova fatura depende dos cancelamentos anteriores, inclusive de envios pausados');
+$integration->control((int)$jobsBefore[0]['idintegracao'],['acao'=>'retomar']);
+$integration->retry((int)$newJob['idintegracao']);
+$integration->process(1,10);
+ec($db->get('educbank_fila',(int)$newJob['idintegracao'])['idremoto']!==null
+    &&$db->get('educbank_fila',(int)$jobsBefore[0]['idintegracao'])['status_remoto']==='Canceled'
+    &&$db->get('educbank_fila',(int)$jobsBefore[1]['idintegracao'])['status_remoto']==='Canceled',
+    'Educbank recebe o parcelamento novo somente quando confirma os dois cancelamentos');
+
 // REST authorization is enforced independently of the visible settings tab.
 $GLOBALS['eb_routes']=[];
 function register_rest_route($ns,$path,$args){$GLOBALS['eb_routes'][$path.' '.$args['methods']]=$args;}

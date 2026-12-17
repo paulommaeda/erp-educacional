@@ -5,7 +5,7 @@ const fixture={idcontrato:'1',idmatricula:'10',idaluno:'20',numero:'1234-2027',a
 const model={idmodelo:'3',nome:'Modelo anual',texto:'Aluno: [aluno_nome] / [contrato_valor_liquido]',versao_texto:'2',versao:'5',ativo:'1',padrao:'1'};
 async function setup(options={}){
  const calls=[],errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));const dom=new JSDOM('<main class="ederp"><section data-erp-contracts></section></main>',{url:'https://school.test/portal?erp_tela=contratos',runScripts:'dangerously',virtualConsole:vc}),w=dom.window,d=w.document;
- w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};w.EDERP={root:'https://school.test/api/',nonce:'contracts-nonce',period:7,currentPeriod:7,front:true,portal:'https://school.test/portal',admin:'https://school.test/wp-admin/admin.php',caps:options.caps||{admin:true}};
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};w.EDERP={root:'https://school.test/api/',nonce:'contracts-nonce',period:7,currentPeriod:7,today:'2026-12-17',front:true,portal:'https://school.test/portal',admin:'https://school.test/wp-admin/admin.php',caps:options.caps||{admin:true}};
  let fail=false,current={...fixture,...options.contract},models=[{...model}],externalTokens=[];
  w.fetch=async(raw,request={})=>{const u=new URL(raw),route=u.pathname.slice(5),body=request.body&&JSON.parse(request.body);calls.push({route,query:u.searchParams,body,headers:request.headers});
    if(body&&fail){fail=false;return {ok:false,json:async()=>({message:'Falha temporária. Tente novamente.'})};}
@@ -16,6 +16,11 @@ async function setup(options={}){
    else if(route==='contratos'&&!body)result={items:Number(u.searchParams.get('page')||1)===1?[current]:[],total:options.total||1,page:Number(u.searchParams.get('page')||1)};
    else if(route==='contratos/1'&&!body)result=current;
    else if(route==='contratos/1'&&body){current={...current,...body,versao:'5'};result=current;}
+   else if(route==='contratos/1/replanejamento/previa')result={previa:'snapshot',parcelas:[{numero:1,vencimento:body.primeiro_vencimento,valor:'1150.00',em_dia:'1047.00'}],descontos:'100.00',valor_anterior:'12000.00',valor_novo:'12000.00'};
+   else if(route==='contratos/1/replanejamento')result=body?{idcontrato:'2',aguarda_assinatura:true}:
+     {assinado:true,quantidade_parcelas:12,primeiro_vencimento:'2027-01-31',planos:[]};
+   else if(route==='contratos/2')result={...fixture,idcontrato:'2',numero:'1234-2027-2',status:'replanejamento',quantidade_parcelas:11};
+   else if(route==='contratos/2/assinatura')result={configurado:true,items:[]};
    else if(route==='contratos/1/competencia')result=body?{competencias_alteradas:1}:{versao:'4',competencia_inicial:'2026-01',parcelas_geradas:true,parcelas:[{numero:2,competencia:'2026-02',vencimento:'2027-02-10'}]};
    else if(route==='contratos/1/regerar')result=body?{plano_alterado:true,parcelas_alteradas:1,parcelas_preservadas:0,competencias_alteradas:1}:
      {versao:'4',competencia_inicial:'2026-01',desconto_manual:'0.00',planos:[{idplano:8,nome:'Plano 2027',valor_anuidade:'12000.00',versao:1}]};
@@ -26,6 +31,18 @@ async function setup(options={}){
  for(const script of ['action-menu.js','contracts.js'])w.eval(fs.readFileSync(path.join(__dirname,'../assets',script),'utf8'));await tick();return {dom,w,d,calls,errors,failNext:()=>{fail=true;}};
 }
 async function test(){
+ const plan=await setup({contract:{assinado_em:'2026-12-16 10:00:00',parcelas_geradas:1}});
+ button(plan.d,'Replanejar parcelas').click();await tick();
+ let planner=plan.d.querySelector('dialog'),planForm=planner.querySelector('form');
+ planForm.elements.quantidade_parcelas.value='11';planForm.elements.primeiro_vencimento.value='2027-02-10';planForm.elements.motivo.value='Calendário de fevereiro';
+ assert(button(planner,'Preparar para assinatura').disabled);
+ button(planner,'Ver prévia').click();await tick();assert.match(planner.textContent,/10\/02\/2027/);
+ planForm.elements.primeiro_vencimento.dispatchEvent(new plan.w.Event('input'));assert(button(planner,'Preparar para assinatura').disabled);
+ button(planner,'Ver prévia').click();await tick();planForm.requestSubmit();await tick();
+ const submit=plan.calls.find(call=>call.route==='contratos/1/replanejamento'&&call.body);
+ assert.deepEqual(submit.body,{quantidade_parcelas:'11',primeiro_vencimento:'2027-02-10',previa:'snapshot',motivo:'Calendário de fevereiro',confirmado:true});
+ assert(button(plan.d.querySelector('dialog'),'Enviar PDF para assinatura'));assert.deepEqual(plan.errors,[]);
+ plan.dom.window.close();console.log('PASS: replanejamento exige prévia vigente e abre a nova proposta para assinatura');
  const tuitionClause='A CONTRATANTE pagará a anuidade escolar de [contrato_valor_original], dividida em [contrato_parcelamento_original].';
  const competence=await setup({contract:{parcelas_geradas:'1'}});
  button(competence.d,'Ajustar competência').click();await tick();let competenceForm=competence.d.querySelector('dialog form');

@@ -1299,7 +1299,11 @@
       "assinatura_texto_hash": "char(64) DEFAULT NULL",
       "assinatura_numero_snapshot": "varchar(100) DEFAULT NULL",
       "assinatura_auto_apos": "datetime DEFAULT NULL",
-      "assinatura_auto_erro": "text DEFAULT NULL"
+      "assinatura_auto_erro": "text DEFAULT NULL",
+      "idcontrato_substituido": "bigint(20) unsigned DEFAULT NULL",
+      "replanejamento_hash": "char(64) DEFAULT NULL",
+      "replanejamento_motivo": "text DEFAULT NULL",
+      "replanejamento_erro": "text DEFAULT NULL"
     },
     "unique": [
       [
@@ -1331,6 +1335,10 @@
         "codcoligada",
         "idmodelo",
         "assinado_em"
+      ],
+      [
+        "idcontrato_substituido",
+        "status"
       ]
     ],
     "fks": [

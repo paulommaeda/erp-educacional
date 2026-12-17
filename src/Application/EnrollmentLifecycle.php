@@ -79,7 +79,9 @@ final class EnrollmentLifecycle
     /** Called within payment/reversal transactions after student has been locked. Full first installment required. */
     public static function syncFirstPayment(Store $db,int $contractId,string $key):void
     {
-        $contract=$db->get('contratos',$contractId);$m=$db->get('matriculas',(int)$contract['idmatricula'],true);if(!EnrollmentStatus::open($m['status']))return;
+        $contract=$db->get('contratos',$contractId);
+        if(!empty($contract['idcontrato_substituido'])&&!(int)$contract['parcelas_geradas'])return;
+        $m=$db->get('matriculas',(int)$contract['idmatricula'],true);if(!EnrollmentStatus::open($m['status']))return;
         $titles=$db->rows('SELECT l.* FROM '.$db->table('lancamentos').' l JOIN '.$db->table('parcelas').' p ON p.idparcela=l.idparcela WHERE p.idcontrato=%d AND p.numero=1 AND l.excluido_em IS NULL FOR UPDATE',[$contractId]);
         if(!$titles)return; // Removing a financial title does not change the academic situation.
         $paid=(bool)$titles;foreach($titles as $l){$exempt=$l['pontualidade_snapshot']!==null&&\EducacionalERP\Domain\Money::cents($l['valor_liquido'])===0;if($l['status']!=='quitado'||\EducacionalERP\Domain\Money::cents($l['saldo_aberto'])!==0||(\EducacionalERP\Domain\Money::cents($l['valor_baixa'])<=0&&!$exempt))$paid=false;}

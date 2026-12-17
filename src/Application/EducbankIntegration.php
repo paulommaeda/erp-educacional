@@ -267,6 +267,13 @@ final class EducbankIntegration
             if(!$job['idremoto']&&!$outbox->hasSignedTitle((int)$job['idlancamento'])){$this->finish($job,EducbankOutbox::WAITING_SIGNATURE);return;}
             if(Money::cents($title['valor_baixa'])>0&&!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,$title['status']==='quitado'?'ignorado':'revisao',['erro'=>'Lançamento com baixa local. Não foi criada nova cobrança.']);return;}
             if(in_array($m['status'],['cancelada','transferencia_externa'],true)&&!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,'revisao',['erro'=>'Matrícula encerrada: confira os débitos anteriores antes de enviar novas faturas.']);return;}
+            $part=$this->db->get('parcelas',(int)$title['idparcela']);
+            $contract=$this->db->get('contratos',(int)$part['idcontrato']);
+            if(!empty($contract['idcontrato_substituido'])&&ContractRescheduling::previousInvoicesOpen($this->db,(int)$contract['idcontrato_substituido'],$job)){
+                $this->finish($job,'pendente',['erro'=>'Aguardando o Educbank confirmar o cancelamento das faturas do contrato anterior.',
+                    'proxima_tentativa'=>gmdate('Y-m-d H:i:s',time()+300)]);
+                return;
+            }
             $enrollment=$this->db->row('SELECT * FROM '.$this->db->table('educbank_fila')." WHERE codcoligada=%d AND ambiente=%s AND tenant=%s AND tipo='matricula' AND idlocal=%d",[$job['codcoligada'],$job['ambiente'],$job['tenant'],$job['idmatricula']]);
             if(!$enrollment||!$enrollment['idremoto']||$enrollment['status']!=='sincronizado')throw new RuleViolation(self::WAITING_ENROLLMENT);
         }
