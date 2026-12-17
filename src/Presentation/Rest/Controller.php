@@ -97,6 +97,14 @@ final class Controller
         $repricing=new \EducacionalERP\Application\ContractRepricing($this->db,new Operations($this->db));
         $this->route('/contratos/'.$id.'/regerar','GET',fn()=>Access::canManageContracts(),fn($r)=>$repricing->options((int)$r['id']));
         $this->route('/contratos/'.$id.'/regerar','POST',fn()=>Access::canManageContracts(),fn($r)=>$repricing->run((int)$r['id'],$this->payload($r),$this->key($r)));
+        $rescheduling=new \EducacionalERP\Application\ContractRescheduling($this->db,new Operations($this->db));
+        $reschedule='/contratos/'.$id.'/replanejamento';
+        $canReschedule=fn()=>\EducacionalERP\Application\ContractRescheduling::allowed();
+        $this->route($reschedule,'GET',$canReschedule,fn($r)=>$rescheduling->options((int)$r['id']));
+        $this->route($reschedule.'/previa','POST',$canReschedule,fn($r)=>$rescheduling->preview((int)$r['id'],$this->payload($r)));
+        $this->route($reschedule,'POST',$canReschedule,fn($r)=>$rescheduling->create((int)$r['id'],$this->payload($r),$this->key($r)));
+        $this->route($reschedule.'/aplicar','POST',$canReschedule,fn($r)=>$rescheduling->apply((int)$r['id']));
+        $this->route($reschedule.'/encerrar','POST',$canReschedule,fn($r)=>$rescheduling->discard((int)$r['id'],$this->payload($r),$this->key($r)));
         $this->route('/contratos/'.$id.'/competencia','GET',fn()=>Access::canManageContracts(),fn($r)=>$repricing->competenceOptions((int)$r['id']));
         $this->route('/contratos/'.$id.'/competencia','POST',fn()=>Access::canManageContracts(),fn($r)=>$repricing->updateCompetence((int)$r['id'],$this->payload($r),$this->key($r)));
         $this->route('/contratos/'.$id,'GET',fn()=>Access::canManageContracts(),fn($r)=>$contracts->detail((int)$r['id']));

@@ -143,7 +143,8 @@ final class FinanceService
         }));
     }
 
-    private static function cancelBalance(Store $db,array $title,string $reason,string $action,string $key):void
+    /** Caller holds the transaction and the title lock. */
+    public static function cancelBalance(Store $db,array $title,string $reason,string $action,string $key):void
     {
         $id=(int)$title['idlancamento'];
         $db->update('lancamentos',$id,['status'=>'cancelado','valor_cancelado'=>$title['saldo_aberto'],'saldo_aberto'=>'0.00','cancelado_em'=>gmdate('Y-m-d H:i:s'),'motivo_cancelamento'=>$reason]);

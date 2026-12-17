@@ -99,7 +99,7 @@ final class ContractSignatures
         $contract=$this->contract($id,$lock);
         $row=$this->db->get('assinatura_envios',$attempt,$lock);
         if((int)$row['idcontrato']!==$id||(int)$row['codcoligada']!==Coligadas::current()||$row['idaditivo']!==null)throw new RuleViolation('Envio indisponível neste contrato.');
-        if(ContractText::signed($contract)||$contract['status']!=='ativo'||!in_array($row['situacao'],['sent','viewed'],true)||!$row['uuid']
+        if(ContractText::signed($contract)||!in_array($contract['status'],['ativo',ContractRescheduling::PENDING],true)||!in_array($row['situacao'],['sent','viewed'],true)||!$row['uuid']
             ||!self::matchesRevision($contract,$row))throw new RuleViolation('O lembrete exige um convite vigente e pendente de assinatura.');
         $table=$this->db->table('assinatura_envios');
         $latest=$this->db->row("SELECT idenvio FROM $table WHERE idcontrato=%d AND codcoligada=%d AND idaditivo IS NULL ORDER BY revisao DESC LIMIT 1".($lock?' FOR UPDATE':''),[$id,Coligadas::current()]);
@@ -148,7 +148,8 @@ final class ContractSignatures
                 $service=new ContractAddenda($this->db);
                 $draft=$addendum===null?null:$service->get($id,$addendum,true);
                 $document=$draft?ContractAddenda::document($parent,$draft):$parent;
-                if(ContractText::signed($document)||$parent['status']!=='ativo')
+                $eligible=$parent['status']==='ativo'||($draft===null&&$parent['status']===ContractRescheduling::PENDING);
+                if(ContractText::signed($document)||!$eligible)
                     throw new RuleViolation('Selecione um documento ativo que ainda aguarda assinatura.');
                 if((int)$document['versao']!==$version)throw new RuleViolation('O documento mudou. Reabra a ficha e confira o texto.');
                 $latest=$this->latestAttempt($id,$addendum);
@@ -158,6 +159,7 @@ final class ContractSignatures
                     return ['idenvio'=>(int)$latest['idenvio']];
                 }
                 if($draft)$service->checkForSend($parent,$draft);
+                else (new ContractRescheduling($this->db,new Operations($this->db)))->validateForSend($parent);
                 return ['idenvio'=>$this->prepareInside($parent,$this->nextRevision($id),$key,false,$draft)];
             }
         )));
@@ -273,6 +275,12 @@ final class ContractSignatures
                     ||$payload['guardian_birth_date']!==$person['data_nascimento']||$payload['guardian_name']!==$person['nome'])
                     throw new RuleViolation('O contrato ou os dados do responsável mudaram. Confira ou cancele o protocolo antes de enviar.');
             }
+            if($row['idaditivo']===null){
+                $parent=$this->contract((int)$row['idcontrato']);
+                (new ContractRescheduling($this->db,new Operations($this->db)))->validateForSend($parent);
+                if($parent['status']===ContractRescheduling::PENDING&&!self::matchesRevision($parent,$row))
+                    throw new RuleViolation('A proposta mudou. Cancele o envio anterior.');
+            }
             if($row['idaditivo']!==null){
                 $parent=$this->contract((int)$row['idcontrato']);
                 $service=new ContractAddenda($this->db);
@@ -367,7 +375,8 @@ final class ContractSignatures
             if($event!==null)$values['evento']=$event;
             $addendum=$row['idaditivo']!==null?(new ContractAddenda($this->db))->get($cid,(int)$row['idaditivo'],true):null;
             $document=$addendum?ContractAddenda::document($c,$addendum):$c;
-            if($status==='signed'&&!ContractText::signed($document)&&empty($c['excluido_em'])&&$c['status']==='ativo'&&self::matchesRevision($document,$row)){
+            $eligible=$c['status']==='ativo'||(!$addendum&&$c['status']===ContractRescheduling::PENDING);
+            if($status==='signed'&&!ContractText::signed($document)&&empty($c['excluido_em'])&&$eligible&&self::matchesRevision($document,$row)){
                 $mark=['assinado_em'=>$signed,'assinado_por_nome'=>$row['responsavel_nome'],'assinatura_texto_hash'=>hash('sha256',$document['termo_snapshot'])];
                 $table=$addendum?'contrato_aditivos':'contratos';$target=$addendum?(int)$addendum['idaditivo']:$cid;
                 if(!$addendum)$mark+=['assinado_por_wp_user_id'=>null,'assinatura_numero_snapshot'=>$c['numero']];
@@ -378,6 +387,11 @@ final class ContractSignatures
             $this->db->update('assinatura_envios',$id,$values);
             if($row['situacao']!==$status)$this->db->audit('assinatura_envios',$id,'situacao_assinatura',['situacao'=>$row['situacao']],['situacao'=>$status,'uuid'=>$uuid],hash('sha256',$row['referencia'].':'.$status));
         }));
+        if($status==='signed'&&$known['idaditivo']===null){
+            $contract=$this->db->get('contratos',(int)$known['idcontrato']);
+            if($contract['status']===ContractRescheduling::PENDING&&ContractText::signed($contract))
+                (new ContractRescheduling($this->db,new Operations($this->db)))->activateSigned((int)$known['idcontrato']);
+        }
     }
 
     public function receive(array $known,array $message):void
