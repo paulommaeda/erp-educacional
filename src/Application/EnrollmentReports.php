@@ -44,9 +44,10 @@ final class EnrollmentReports
 
     public function students(int $period,?int $class,array $statuses,?array $fields=null,bool $forPreview=false):array
     {
-        $rows=$this->enrollments($period,$class,$statuses,false);
         $fields??=StudentRoster::fields(null);
-        $contacts=StudentRoster::contactGroups($fields)?$this->contacts(array_unique(array_map('intval',array_column($rows,'idaluno')))):[];
+        $rows=$this->enrollments($period,$class,$statuses,false,$fields);
+        $contacts=StudentRoster::contactGroups($fields)
+            ?$this->contacts(array_unique(array_map('intval',array_column($rows,'idaluno'))),$fields):[];
         foreach($rows as &$row){
             $lines=StudentRoster::lines($row,$contacts[$row['idaluno']]??[],$fields);
             $row=$forPreview?['idaluno'=>$row['idaluno'],'lines'=>$lines]:$lines;
@@ -55,7 +56,7 @@ final class EnrollmentReports
         return $rows;
     }
 
-    private function enrollments(int $period,?int $class,array $statuses,bool $signatures):array
+    private function enrollments(int $period,?int $class,array $statuses,bool $signatures,array $selected=[]):array
     {
         $enrollments=$this->db->table('matriculas');
         $students=$this->db->table('alunos');
@@ -75,7 +76,8 @@ final class EnrollmentReports
             $conditions[]="m.status IN ($marks)";
             array_push($params,...$statuses);
         }
-        $fields=$signatures?'':' ,p.email,t.nome AS turma,l.codigo AS periodo';
+        $fields=$signatures?'':',p.email,t.nome AS turma,l.codigo AS periodo';
+        $fields.=self::personDetails($selected,false);
         $where=implode(' AND ',$conditions);
         return $this->db->rows("SELECT DISTINCT a.idaluno,t.idturma,a.ra,p.nome$fields
             FROM $enrollments m
@@ -86,16 +88,24 @@ final class EnrollmentReports
             WHERE $where ORDER BY p.nome,a.ra,t.idturma",$params);
     }
 
-    private function contacts(array $ids):array
+    private static function personDetails(array $fields,bool $forContacts):string
+    {
+        $alias=$forContacts?'r':'p';
+        $columns=StudentRoster::personDetailColumns($fields,$forContacts);
+        return implode('',array_map(static fn(string $column):string=>",$alias.$column",$columns));
+    }
+
+    private function contacts(array $ids,array $fields):array
     {
         $links=$this->db->table('aluno_responsaveis');
         $people=$this->db->table('pessoas');
         $company=Coligadas::current();
         $now=gmdate('Y-m-d H:i:s');
         $contacts=[];
+        $details=self::personDetails($fields,true);
         foreach(array_chunk($ids,500) as $batch){
             $marks=implode(',',array_fill(0,count($batch),'%d'));
-            $rows=$this->db->rows("SELECT v.idaluno,v.parentesco,r.codpessoa,r.nome,r.email,r.telefone
+            $rows=$this->db->rows("SELECT v.idaluno,v.parentesco,r.codpessoa,r.nome,r.email,r.telefone$details
                 FROM $links v JOIN $people r ON r.codpessoa=v.codpessoa_responsavel
                 WHERE v.codcoligada=%d AND v.idaluno IN ($marks) AND r.ativo=1 AND v.parentesco<>'proprio_aluno'
                     AND v.inicio_vigencia<=%s AND (v.fim_vigencia IS NULL OR v.fim_vigencia>%s)

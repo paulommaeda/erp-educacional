@@ -10,14 +10,16 @@ const dom = new JSDOM(`<section class="erp-reports">
       <button type="button" data-erp-roster-fields="all">Marcar todos</button>
     </div>
     <span data-erp-report-field-count></span>
-    <input type="checkbox" name="relatorio_campos[]" value="0" checked>
+    <input type="checkbox" name="relatorio_campos[]" value="0" data-erp-roster-student checked>
+    <input type="checkbox" name="relatorio_campos[]" value="14" data-erp-roster-student>
+    <input type="checkbox" name="relatorio_campos[]" value="19">
     <input type="checkbox" name="relatorio_campos[]" value="6" checked>
     <a data-erp-report-download>Salvar em PDF</a>
     <button type="button" data-erp-report-download data-erp-report-excel hidden>Exportar para Excel</button>
     <span data-erp-excel-status></span>
   </form>
-  <article><table data-erp-excel-sheet="Turma A"><thead><tr><th>RA</th><th>Nome</th><th>Valor pago</th></tr></thead>
-    <tbody><tr><td rowspan="2">00042</td><td>=2+2</td><td>R$ 1.250,00</td></tr><tr><td>João &amp; Maria</td><td>—</td></tr></tbody>
+  <article><table data-erp-excel-sheet="Turma A"><thead><tr><th>RA</th><th>Nome</th><th>Valor pago</th><th>CPF</th><th>RG</th><th>Nascimento</th></tr></thead>
+    <tbody><tr><td rowspan="2">00042</td><td>=2+2</td><td>R$ 1.250,00</td><td rowspan="2">00102003004</td><td rowspan="2">00123-X</td><td rowspan="2">01/02/2015</td></tr><tr><td>João &amp; Maria</td><td>—</td></tr></tbody>
     <tfoot><tr><th colspan="2">Total</th><td>R$ 1.250,00</td></tr></tfoot>
   </table></article>
   <article><table data-erp-excel-sheet="Turma/A"><thead><tr><th>Nome</th><th aria-label="Assinatura"></th></tr></thead>
@@ -56,16 +58,22 @@ w.eval(fs.readFileSync(__dirname + '/../assets/reports.js', 'utf8'));
     assert.match(sheet, /r="C2" s="2"><v>1250.00<\/v>/);
     assert.match(sheet, /r="C4" s="2"><v>1250.00<\/v>/);
     assert.match(sheet, /João &amp; Maria/);
+    assert.match(sheet, /r="D3" t="inlineStr"[^>]*><is><t xml:space="preserve">00102003004/);
+    assert.match(sheet, /r="E2" t="inlineStr"[^>]*><is><t xml:space="preserve">00123-X/);
+    assert.match(sheet, /r="F2" t="inlineStr"[^>]*><is><t xml:space="preserve">01\/02\/2015/);
     assert.match(files.get('xl/workbook.xml'), /name="Turma A \(2\)"/);
     assert.match(files.get('xl/worksheets/sheet2.xml'), /Assinatura[\s\S]*Ana\n2º ano[\s\S]*Sim/);
     if (process.env.EDERP_TEST_XLSX) fs.writeFileSync(process.env.EDERP_TEST_XLSX, bytes);
     d.querySelector('[data-erp-roster-fields="student"]').click();
     assert.equal(d.querySelector('input[value="6"]').checked, false);
-    assert.equal(d.querySelector('[data-erp-report-field-count]').textContent, '1 selecionado(s)');
+    assert.equal(d.querySelector('input[value="14"]').checked, true);
+    assert.equal(d.querySelector('input[value="19"]').checked, false);
+    assert.equal(d.querySelector('[data-erp-report-field-count]').textContent, '2 selecionado(s)');
     assert.equal(exportButton.hidden, true);
     assert.equal(d.querySelector('a[data-erp-report-download]').hidden, true);
     d.querySelector('[data-erp-roster-fields="all"]').click();
     assert.equal(d.querySelector('input[value="6"]').checked, true);
+    assert.equal(d.querySelector('input[value="19"]').checked, true);
     console.log('REPORT_EXCEL_UI_OK');
 })().catch(error => {
     console.error(error);

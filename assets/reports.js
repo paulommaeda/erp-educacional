@@ -24,7 +24,7 @@ document.querySelectorAll('[data-erp-report-filters]').forEach(form => {
     if (fieldActions) {
         fieldActions.hidden = false;
         fieldActions.querySelectorAll('button').forEach(button => button.addEventListener('click', () => {
-            fields.forEach(field => { field.checked = button.dataset.erpRosterFields === 'all' || Number(field.value) < 5; });
+            fields.forEach(field => { field.checked = button.dataset.erpRosterFields === 'all' || field.hasAttribute('data-erp-roster-student'); });
             form.dispatchEvent(new Event('change'));
         }));
     }

@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.94
+Stable tag: 0.19.95
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,10 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.95 =
+* Relatório Alunos com endereço, CPF, RG, gênero/sexo e data de nascimento do aluno e dos responsáveis vigentes, disponíveis na tela, no PDF e no Excel.
+* PDF distribui seleções largas entre páginas A4 em paisagem.
 
 = 0.19.94 =
 * Replanejamento da quantidade de parcelas e do primeiro vencimento com prévia dos valores e opção de trocar o plano.

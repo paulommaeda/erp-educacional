@@ -1,4 +1,4 @@
-# ERP Educacional - 0.19.94
+# ERP Educacional - 0.19.95
 
 Em **Contratos**, abra o contrato do aluno, selecione **Termos aditivos** e confira o documento preenchido antes de enviar para assinatura. Acesse **Modelos de aditivo** para configurar textos reutilizáveis e consultar os shortcodes. O valor líquido usa os descontos incondicionais e as bolsas, sem abater a pontualidade. Cada aditivo tem um PDF e uma assinatura próprios.
 
@@ -52,7 +52,7 @@ Em **Configurar formulário público**, selecione o **Gerente financeiro para ap
 
 ## Relatórios
 
-Em **Alunos**, abra **Campos do relatório** para escolher as colunas da consulta, do PDF e do Excel. **Somente dados do aluno** seleciona os campos básicos. Todo relatório com tabela oferece **Exportar para Excel** depois de **Ver na tela**. A planilha usa os filtros da consulta exibida e coloca cada turma ou mês em sua própria aba quando o relatório é dividido.
+Em **Alunos**, abra **Campos do relatório** para escolher as colunas da consulta, do PDF e do Excel. Marque endereço, CPF, RG, gênero/sexo e data de nascimento do aluno, do pai, da mãe ou de outros responsáveis com vínculo vigente. Os novos campos começam desmarcados. **Somente dados do aluno** seleciona todos os campos do aluno. Seleções largas são distribuídas em páginas no PDF. Todo relatório com tabela oferece **Exportar para Excel** depois de **Ver na tela**. A planilha usa os filtros da consulta exibida e coloca cada turma ou mês em sua própria aba quando o relatório é dividido.
 
 Em **Parcelas detalhadas**, filtre por turma, aluno, competência, vencimento e status. O relatório mostra uma linha por parcela, o valor após pontualidade e descontos incondicionais e o montante já pago. A consulta em tela e o PDF usam os mesmos filtros. Libere o relatório em **Perfis e acessos**.
 

@@ -509,8 +509,8 @@ final class Reports
         echo '<details class="erp-report-status erp-report-fields"><summary>Campos do relatório <span data-erp-report-field-count>'.count($fields).' selecionado(s)</span></summary>';
         echo '<fieldset aria-label="Campos do relatório"><div class="erp-report-field-actions" hidden><button type="button" class="erp-secondary" data-erp-roster-fields="all">Marcar todos</button>';
         echo '<button type="button" class="erp-secondary" data-erp-roster-fields="student">Somente dados do aluno</button></div>';
-        foreach(StudentRoster::FIELD_LABELS as $id=>$label){
-            echo '<label class="ederp-check"><input type="checkbox" name="relatorio_campos[]" value="'.$id.'"'.checked(in_array($id,$fields,true),true,false).'><span>'.esc_html($label).'</span></label>';
+        foreach(StudentRoster::fieldLabels() as $id=>$label){
+            echo '<label class="ederp-check"><input type="checkbox" name="relatorio_campos[]" value="'.$id.'"'.(StudentRoster::isStudentField($id)?' data-erp-roster-student':'').checked(in_array($id,$fields,true),true,false).'><span>'.esc_html($label).'</span></label>';
         }
         echo '</fieldset></details>';
     }
@@ -541,7 +541,7 @@ final class Reports
     {
         echo '<article class="erp-signature-sheet erp-roster-sheet" aria-label="Prévia do relatório Alunos">'.$logo;
         echo '<div class="erp-roster-scroll" role="region" aria-label="Tabela de alunos" tabindex="0"><table class="erp-roster-table erp-selected-roster" style="--erp-roster-width:'.(100*count($fields)).'px" data-erp-excel-sheet="Alunos"><thead><tr>';
-        foreach($fields as $field)echo '<th scope="col">'.esc_html(StudentRoster::COLUMNS[$field]).'</th>';
+        foreach(StudentRoster::headings($fields) as $heading)echo '<th scope="col">'.esc_html($heading).'</th>';
         echo '</tr></thead>';
         foreach($students as $student){
             echo '<tbody>';
@@ -549,7 +549,7 @@ final class Reports
             foreach($student['lines'] as $index=>$line){
                 echo '<tr>';
                 foreach($line as $column=>$cell){
-                    $studentField=$fields[$column]<5;
+                    $studentField=StudentRoster::isStudentField($fields[$column]);
                     if(!$studentField||$index===0){
                         $span=$studentField&&$rows>1?' rowspan="'.$rows.'"':'';
                         echo '<td'.$span.'>'.($fields[$column]===1?self::studentLink($cell,$student['idaluno']):esc_html($cell)).'</td>';
