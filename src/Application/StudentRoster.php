@@ -70,7 +70,8 @@ final class StudentRoster
             }
             $selected[$field] = true;
         }
-        return array_merge(...self::fieldGroups(array_keys(array_intersect_key(self::FIELDS, $selected))));
+        $groups = self::fieldGroups(array_keys(array_intersect_key(self::FIELDS, $selected)));
+        return array_merge(...array_values($groups));
     }
 
     public static function headings(array $fields): array
