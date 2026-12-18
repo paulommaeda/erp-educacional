@@ -10,7 +10,9 @@ const dom = new JSDOM(`<section class="erp-reports">
       <button type="button" data-erp-roster-fields="all">Marcar todos</button>
     </div>
     <span data-erp-report-field-count></span>
-    <input type="checkbox" name="relatorio_campos[]" value="0" checked>
+    <input type="checkbox" name="relatorio_campos[]" value="0" data-erp-roster-student checked>
+    <input type="checkbox" name="relatorio_campos[]" value="14" data-erp-roster-student>
+    <input type="checkbox" name="relatorio_campos[]" value="19" checked>
     <input type="checkbox" name="relatorio_campos[]" value="6" checked>
     <a data-erp-report-download>Salvar em PDF</a>
     <button type="button" data-erp-report-download data-erp-report-excel hidden>Exportar para Excel</button>
@@ -22,6 +24,8 @@ const dom = new JSDOM(`<section class="erp-reports">
   </table></article>
   <article><table data-erp-excel-sheet="Turma/A"><thead><tr><th>Nome</th><th aria-label="Assinatura"></th></tr></thead>
     <tbody><tr><td>Ana<br>2º ano</td><td><input type="checkbox" checked disabled></td></tr></tbody></table></article>
+  <article><table data-erp-excel-sheet="Alunos"><thead><tr><th>CPF do aluno</th><th>RG do responsável</th><th>Nascimento do aluno</th><th>Endereço do aluno</th></tr></thead>
+    <tbody><tr><td rowspan="2">00123987654</td><td>000012</td><td rowspan="2">09/05/2014</td><td rowspan="2">Rua das Flores, 10</td></tr><tr><td>000033-X</td></tr></tbody></table></article>
 </section>`, { runScripts: 'outside-only' });
 const w = dom.window;
 let blob, name;
@@ -58,10 +62,17 @@ w.eval(fs.readFileSync(__dirname + '/../assets/reports.js', 'utf8'));
     assert.match(sheet, /João &amp; Maria/);
     assert.match(files.get('xl/workbook.xml'), /name="Turma A \(2\)"/);
     assert.match(files.get('xl/worksheets/sheet2.xml'), /Assinatura[\s\S]*Ana\n2º ano[\s\S]*Sim/);
+    const roster = files.get('xl/worksheets/sheet3.xml');
+    assert.match(roster, /r="A3" t="inlineStr"[^>]*><is><t xml:space="preserve">00123987654/);
+    assert.match(roster, /r="B2" t="inlineStr"[^>]*><is><t xml:space="preserve">000012/);
+    assert.match(roster, /r="C3" t="inlineStr"[^>]*><is><t xml:space="preserve">09\/05\/2014/);
+    assert.match(roster, /Rua das Flores, 10/);
     if (process.env.EDERP_TEST_XLSX) fs.writeFileSync(process.env.EDERP_TEST_XLSX, bytes);
     d.querySelector('[data-erp-roster-fields="student"]').click();
     assert.equal(d.querySelector('input[value="6"]').checked, false);
-    assert.equal(d.querySelector('[data-erp-report-field-count]').textContent, '1 selecionado(s)');
+    assert.equal(d.querySelector('input[value="14"]').checked, true);
+    assert.equal(d.querySelector('input[value="19"]').checked, false);
+    assert.equal(d.querySelector('[data-erp-report-field-count]').textContent, '2 selecionado(s)');
     assert.equal(exportButton.hidden, true);
     assert.equal(d.querySelector('a[data-erp-report-download]').hidden, true);
     d.querySelector('[data-erp-roster-fields="all"]').click();

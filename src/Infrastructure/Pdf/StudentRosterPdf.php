@@ -7,29 +7,63 @@ use EducacionalERP\Application\StudentRoster;
 final class StudentRosterPdf extends SchoolReportPdf
 {
     private const MARGIN=5;
-    private const WIDTHS=[10,25,26,14,16,22,23,21,22,24,22,20,18,24];
+    private const TABLE_WIDTH=287;
     private const LINE_HEIGHT=3;
     private float $bodyStart;
     private array $widths;
     private array $headings;
+    private int $part=1;
+    private int $parts=1;
 
-    private function __construct(array $school,?string $logo,array $fields)
+    private function __construct(array $school,?string $logo)
     {
         parent::__construct('L',self::MARGIN,$school,$logo,'Alunos');
         $this->cMargin=.8;
-        $selected=array_fill_keys($fields,true);
-        $this->headings=array_values(array_intersect_key(StudentRoster::COLUMNS,$selected));
-        $widths=array_intersect_key(self::WIDTHS,$selected);
-        $scale=array_sum(self::WIDTHS)/array_sum($widths);
-        $this->widths=array_values(array_map(static fn(int $width)=>$width*$scale,$widths));
+    }
+
+    private function columns(array $columns):void
+    {
+        $this->headings=array_column($columns,1);
+        $widths=array_column($columns,2);
+        $scale=self::TABLE_WIDTH/array_sum($widths);
+        $this->widths=array_map(static fn(int $width)=>$width*$scale,$widths);
+    }
+
+    /** Repeat RA and name across parts only when the operator selected them. */
+    private static function parts(array $columns):array
+    {
+        $identity=array_intersect_key($columns,[0=>true,1=>true]);
+        $base=array_sum(array_column($identity,2));$width=$base;
+        $current=$identity;$parts=[];
+        foreach(array_diff_key($columns,$identity) as $field=>$column){
+            if($width+$column[2]>self::TABLE_WIDTH){
+                $parts[]=$current;
+                $current=$identity;
+                $width=$base;
+            }
+            $current[$field]=$column;
+            $width+=$column[2];
+        }
+        $parts[]=$current;
+        return $parts;
     }
 
     public static function render(array $students,array $school,?array $fields=null):string
     {
         return self::withLogo($school,'o relatório Alunos',static function(?string $logo) use($students,$school,$fields){
-            $pdf=new self($school,$logo,$fields??StudentRoster::fields(null));
-            $pdf->AddPage();
-            $pdf->body($students);
+            $columns=StudentRoster::presentation($fields??StudentRoster::fields(null));
+            $positions=array_flip(array_keys($columns));
+            $parts=self::parts($columns);
+            if(!$students)$parts=array_slice($parts,0,1);
+            $pdf=new self($school,$logo);
+            $pdf->parts=count($parts);
+            foreach($parts as $index=>$part){
+                $pdf->part=$index+1;
+                $pdf->columns($part);
+                $pdf->AddPage();
+                $selected=array_intersect_key($positions,$part);
+                $pdf->body($students,$selected);
+            }
             return $pdf->Output('S');
         });
     }
@@ -38,12 +72,13 @@ final class StudentRosterPdf extends SchoolReportPdf
     {
         $this->schoolHeader(13);
         $this->SetFont('Helvetica','B',7.5);
+        if($this->parts>1)$this->Cell(self::TABLE_WIDTH,5,$this->encode('Parte '.$this->part.' de '.$this->parts),0,1,'R');
         [$cells,$height]=$this->layout($this->headings);
         $this->drawRow($cells,$height,232);
         $this->bodyStart=$this->GetY();
     }
 
-    private function body(array $students):void
+    private function body(array $students,array $selected):void
     {
         $this->SetFont('Helvetica','',7);
         if(!$students){
@@ -51,7 +86,11 @@ final class StudentRosterPdf extends SchoolReportPdf
             return;
         }
         foreach($students as $index=>$student){
-            $lines=array_map(fn(array $row)=>$this->layout($row),$student);
+            $lines=[];
+            foreach($student as $rowIndex=>$row){
+                $cells=array_map(static fn(int $position)=>$row[$position],array_values($selected));
+                if($rowIndex===0||implode('',$cells)!=='')$lines[]=$this->layout($cells);
+            }
             $height=array_sum(array_column($lines,1));
             if($this->GetY()+$height>$this->PageBreakTrigger&&$height<=$this->PageBreakTrigger-$this->bodyStart){
                 $this->AddPage();
