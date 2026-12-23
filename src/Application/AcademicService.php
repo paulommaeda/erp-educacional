@@ -100,19 +100,20 @@ final class AcademicService
         if(!\EducacionalERP\Infrastructure\WordPress\Access::canGenerate())throw new RuleViolation('Somente o perfil Financeiro ou administrador pode gerar parcelas pendentes.');
         return $this->db->atomic(fn()=>$this->operations->run($key,'gerar_parcelas',['idcontrato'=>$id],fn()=>$this->generateInside($id,$key)));
     }
-    /** The integration worker releases deferred installments after a recorded signature. */
-    public function generateSignedInstallments(int $id):array
+    /** The integration worker releases deferred installments after a confirmed invitation or signature. */
+    public function generateEducbankInstallments(int $id):array
     {
-        $key=hash('sha256','educbank_parcelas_assinadas:'.$id);
+        $key=hash('sha256','educbank_gerar_parcelas:'.$id);
         return $this->db->atomic(fn()=>$this->generateInside($id,$key,true));
     }
     /** Caller holds the transaction. */
-    public function generateInside(int $id,string $key,bool $requireSignature=false):array
+    public function generateInside(int $id,string $key,bool $forEducbank=false):array
     {
         $initial=$this->db->get('contratos',$id);$m=$this->db->get('matriculas',(int)$initial['idmatricula']);
         $student=$this->db->get('alunos',(int)$m['idaluno'],true);$m=$this->db->get('matriculas',(int)$m['idmatricula'],true);$contract=$this->db->get('contratos',$id,true);
         if(!empty($contract['excluido_em']))throw new RuleViolation('Contrato excluído.');
-        if($requireSignature&&(!\EducacionalERP\Domain\ContractText::signed($contract)||(int)$contract['codcoligada']!==Coligadas::current()))throw new RuleViolation('A geração automática exige contrato assinado nesta coligada.');
+        if($forEducbank&&((int)$contract['codcoligada']!==Coligadas::current()||!(new EducbankOutbox($this->db))->canSendContract($contract)))
+            throw new RuleViolation('A geração automática exige contrato enviado para assinatura ou assinado nesta coligada.');
         if((int)$contract['parcelas_geradas'])return ['idcontrato'=>(string)$id,'quantidade_parcelas'=>(int)$contract['quantidade_parcelas'],'ja_geradas'=>true];
         if(!\EducacionalERP\Domain\EnrollmentStatus::open($m['status'])||$contract['status']!=='ativo')throw new RuleViolation('Matrícula e contrato devem estar ativos.');
         if($this->db->row('SELECT idparcela FROM '.$this->db->table('parcelas').' WHERE idcontrato=%d FOR UPDATE',[$id]))throw new RuleViolation('Contrato com parcelas existentes e situação divergente. Procure o administrador.');

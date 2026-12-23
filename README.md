@@ -1,4 +1,4 @@
-# ERP Educacional - 0.19.95
+# ERP Educacional - 0.19.96
 
 Em **Contratos**, abra o contrato do aluno, selecione **Termos aditivos** e confira o documento preenchido antes de enviar para assinatura. Acesse **Modelos de aditivo** para configurar textos reutilizáveis e consultar os shortcodes. O valor líquido usa os descontos incondicionais e as bolsas, sem abater a pontualidade. Cada aditivo tem um PDF e uma assinatura próprios.
 
@@ -8,7 +8,7 @@ Em **Alunos**, clique no nome para abrir a ficha. No cabeçalho, o administrador
 
 Em **Matrículas → Checklist de matrículas**, a coluna **Educbank** mostra um check verde quando o Educbank confirma o envio da matrícula no ambiente configurado para a coligada.
 
-O Educbank recebe a matrícula após a assinatura do contrato e, depois de confirmá-la, recebe as parcelas. Alunos com bolsa integral ficam fora do envio. Consulte **Configurações → Educbank** para acompanhar a fila.
+O Educbank recebe a matrícula assim que o envio do contrato para assinatura é confirmado ou a assinatura é registrada no ERP. Depois de confirmar a matrícula, recebe as faturas das parcelas elegíveis. Alunos com bolsa integral ficam fora do envio. Consulte **Configurações → Educbank** para acompanhar a fila.
 
 Nas telas de gestão, clique no nome do aluno para abrir a ficha quando o perfil tiver acesso. Na aba **Pais e responsáveis**, o nome de cada responsável abre seu cadastro em **Pessoas**. Na **Fila do Microsoft 365**, é possível corrigir um endereço institucional na ficha e reprocessar a criação de uma conta cujo endereço ainda esteja pendente de definição.
 
@@ -177,7 +177,7 @@ Se a matrícula foi cadastrada incorretamente, depois de excluir seus lançament
 
 ## Integração Educbank
 
-Em **Configurações → Educbank**, configure tenant/token por coligada e ambiente, plano contratado, período e série de cada turma. A assinatura do contrato libera o envio automático da matrícula e das faturas. A fila gera as parcelas que estiverem pendentes no contrato assinado e cria as faturas após a confirmação da matrícula no Educbank. A integração começa desativada em sandbox e permite incluir cadastros existentes por período.
+Em **Configurações → Educbank**, configure tenant/token por coligada e ambiente, plano contratado, período e série de cada turma. O envio confirmado do contrato para assinatura ou a assinatura já registrada libera a integração. A fila gera as parcelas pendentes do contrato ativo e cria as faturas após a confirmação da matrícula no Educbank. A integração começa desativada em sandbox e permite incluir cadastros existentes por período.
 
 Para receber pagamentos, abra **Retorno de pagamentos → Ativar retorno e configurar webhook** no ambiente correto. O ERP confirma cada pagamento pela API e registra uma baixa com valor efetivamente pago, data, forma, descontos e encargos. Reenvios não duplicam dinheiro; há consulta periódica de recuperação, histórico e reprocessamento. A primeira parcela paga promove a matrícula reservada para cursando e libera o recibo.
 

@@ -41,6 +41,7 @@ final class EducbankInvoiceStatus
                 };
             }
             $message=$cancellation??($integrated?'Fatura confirmada no Educbank.':match($state){
+                EducbankOutbox::WAITING_SIGNATURE=>'Aguardando envio do contrato para assinatura.',
                 'pendente'=>'Aguardando envio ou atualização no Educbank.',
                 'erro'=>'O envio ou a atualização no Educbank apresentou erro.',
                 'revisao'=>'A integração desta fatura precisa de conferência.',

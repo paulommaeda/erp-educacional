@@ -150,6 +150,11 @@ final class EducbankIntegration
         if((int)($this->db->row('SELECT GET_LOCK(%s,0) AS acquired',[$lock])['acquired']??0)!==1)return ['processados'=>0,'ocupado'=>true];
         $count=0;$start=microtime(true);try{
             if(get_option($lock.'_pausada',false))return ['processados'=>0,'pausada'=>true];
+            $invitationUpgrade=$lock.'_liberar_envios_confirmados';
+            if(!get_option($invitationUpgrade,false)){
+                (new EducbankOutbox($this->db))->requeuePreviouslySent($scope);
+                update_option($invitationUpgrade,true,false);
+            }
             $q=$this->db->table('educbank_fila');$args=$scope;$args[]=gmdate('Y-m-d H:i:s');$args[]=max(1,min(10,$limit));
             $rows=$this->db->rows("SELECT q.idintegracao FROM $q q WHERE q.codcoligada=%d AND q.ambiente=%s AND q.tenant=%s AND q.pausado=0
                 AND q.status IN ('pendente','erro') AND (q.proxima_tentativa IS NULL OR q.proxima_tentativa<=%s) ORDER BY ".self::QUEUE_ORDER.' LIMIT %d',$args);
@@ -245,11 +250,11 @@ final class EducbankIntegration
         $outbox=new EducbankOutbox($this->db);
         if($job['tipo']==='matricula'&&in_array($m['status'],['cancelada','transferencia_externa'],true)){$this->finish($job,($job['idremoto']||$job['identidade_hash'])?'revisao':'ignorado',['erro'=>($job['idremoto']||$job['identidade_hash'])?'Matrícula encerrada no ERP. Confira a situação acadêmica no Educbank; cancelamentos de faturas são enviados separadamente.':null]);return;}
         if($job['tipo']==='matricula'){
-            $contracts=$outbox->signedContracts((int)$m['idmatricula']);
+            $contracts=$outbox->eligibleContracts((int)$m['idmatricula']);
             if(\EducacionalERP\Domain\EnrollmentStatus::open($m['status'])){
                 foreach($contracts as $contract){
                     if((int)$contract['parcelas_geradas'])continue;
-                    (new AcademicService($this->db,new Operations($this->db)))->generateSignedInstallments((int)$contract['idcontrato']);
+                    (new AcademicService($this->db,new Operations($this->db)))->generateEducbankInstallments((int)$contract['idcontrato']);
                 }
             }
             if($this->skipScholarship($outbox,$job,$m))return;
@@ -264,11 +269,11 @@ final class EducbankIntegration
                 $this->cancelInvoice($job,$client,$title,$m);
                 return;
             }
-            if(!$job['idremoto']&&!$outbox->hasSignedTitle((int)$job['idlancamento'])){$this->finish($job,EducbankOutbox::WAITING_SIGNATURE);return;}
-            if(Money::cents($title['valor_baixa'])>0&&!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,$title['status']==='quitado'?'ignorado':'revisao',['erro'=>'Lançamento com baixa local. Não foi criada nova cobrança.']);return;}
-            if(in_array($m['status'],['cancelada','transferencia_externa'],true)&&!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,'revisao',['erro'=>'Matrícula encerrada: confira os débitos anteriores antes de enviar novas faturas.']);return;}
             $part=$this->db->get('parcelas',(int)$title['idparcela']);
             $contract=$this->db->get('contratos',(int)$part['idcontrato']);
+            if(!$job['idremoto']&&!$outbox->canSendContract($contract)){$this->finish($job,EducbankOutbox::WAITING_SIGNATURE);return;}
+            if(Money::cents($title['valor_baixa'])>0&&!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,$title['status']==='quitado'?'ignorado':'revisao',['erro'=>'Lançamento com baixa local. Não foi criada nova cobrança.']);return;}
+            if(in_array($m['status'],['cancelada','transferencia_externa'],true)&&!$job['idremoto']&&!$job['identidade_hash']){$this->finish($job,'revisao',['erro'=>'Matrícula encerrada: confira os débitos anteriores antes de enviar novas faturas.']);return;}
             if(!empty($contract['idcontrato_substituido'])&&ContractRescheduling::previousInvoicesOpen($this->db,(int)$contract['idcontrato_substituido'],$job)){
                 $this->finish($job,'pendente',['erro'=>'Aguardando o Educbank confirmar o cancelamento das faturas do contrato anterior.',
                     'proxima_tentativa'=>gmdate('Y-m-d H:i:s',time()+300)]);
@@ -296,6 +301,11 @@ final class EducbankIntegration
             if($this->ignored($job)||$this->skipScholarship($outbox,$job,$m)||($job['tipo']==='fatura'&&!$this->currentGeneration($job)))return;
             $remote=$this->send($client,'PUT',$this->path($job).'/'.$job['idremoto'],$update,$context['rf'],$s['ambiente']);
         }else{
+            // Recheck eligibility before creating anything, in case the invitation expired or was cancelled during lookup.
+            $eligible=$job['tipo']==='matricula'
+                ?$outbox->eligibleContracts((int)$m['idmatricula'])!==[]
+                :$outbox->canSendContract($this->db->get('contratos',(int)$contract['idcontrato']));
+            if(!$eligible){$this->finish($job,EducbankOutbox::WAITING_SIGNATURE);return;}
             // Persist before HTTP: a timeout or crash is recovered by GET externalId, never a blind POST.
             if($this->skipScholarship($outbox,$job,$m))return;
             $identity=EducbankPayload::identity($job['tipo'],$payload);

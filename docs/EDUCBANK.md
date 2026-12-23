@@ -37,7 +37,7 @@ O líquido continua sendo original menos desconto incondicional. A pontualidade 
 ## Fluxo e proteção contra duplicação
 
 - Inserções/alterações do banco registram a intenção de sincronização em `educbank_fila`, na mesma transação do ERP. Não há HTTP segurando a transação acadêmica/financeira.
-- A assinatura eletrônica confirmada ou o registro manual da assinatura libera o envio. A fila cria primeiro a matrícula e envia as faturas após a confirmação do UUID dela. Para faturas, vale a assinatura do contrato da própria parcela.
+- O envio para assinatura confirmado pelo serviço, ou a assinatura já registrada no ERP, libera o envio de contratos ativos. A fila cria primeiro a matrícula e envia as faturas após confirmar o vínculo. A regra é aplicada ao contrato da própria parcela. Preparação do PDF, rascunhos, aditivos e convites de revisão anterior não liberam novas faturas.
 - Alunos com bolsas ativas que somam 100% e matrículas com contrato integralmente coberto ficam fora dos novos envios. Uma bolsa que cobre somente algumas parcelas retira do envio as parcelas zeradas. Para faturas já emitidas, o cancelamento de uma parcela zerada continua sujeito à conferência do pagamento.
 - O worker consulta `externalId` antes de qualquer POST. Respostas perdidas depois da criação são reconciliadas com matrícula/aluno/CNPJ/contrato, sem aceitar silenciosamente outro registro com o mesmo identificador.
 - Vínculos únicos por coligada, ambiente, tenant, tipo e ID local. Sandbox e produção não compartilham UUIDs. Uma mudança de tenant com vínculos existentes exige migração, em vez de reenviar o histórico para outro destino.
@@ -47,7 +47,7 @@ O líquido continua sendo original menos desconto incondicional. A pontualidade 
 - O processamento tem trava por coligada/ambiente/tenant, lotes pequenos e retentativa com intervalo crescente. Após oito falhas, exige conferência. **Reprocessar** recoloca o registro na fila.
 - Credenciais são criptografadas com AES-256-GCM e chave derivada do salt WordPress. Tokens não aparecem nas respostas ou exportações. Trocar os salts exige cadastrar os tokens novamente.
 
-Na rematrícula, o contrato começa sem parcelas. Com a integração ativa, a fila gera as parcelas definitivas automaticamente após a assinatura. As parcelas já geradas são reaproveitadas. A situação **Aguardando assinatura** indica que a emissão está bloqueada até a confirmação. Vínculos remotos já confirmados continuam disponíveis para atualização, retorno e cancelamento. Para incluir contratos assinados de períodos anteriores que ainda não estão na fila, use **Matrículas já existentes**.
+Na rematrícula, o contrato começa sem parcelas. Com a integração ativa, a fila gera as parcelas após o envio confirmado para assinatura ou o registro da assinatura. As parcelas já geradas são reaproveitadas. A situação **Aguardando envio para assinatura** indica que o contrato ainda não liberou a emissão. Se o convite expirar ou for cancelado, a fila volta a bloquear novas emissões do contrato até um novo envio ou uma assinatura. As faturas existentes seguem o fluxo de atualização, retorno e cancelamento. Propostas de replanejamento só geram faturas quando o novo contrato entra em vigor e os cancelamentos anteriores são confirmados. Para incluir cadastros de períodos anteriores que ainda não estão na fila, use **Matrículas já existentes**.
 
 ## Limites desta etapa
 

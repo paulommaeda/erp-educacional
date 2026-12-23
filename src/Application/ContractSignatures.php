@@ -11,6 +11,7 @@ final class ContractSignatures
 {
     public const PLACEHOLDER='Contrato registrado pela secretaria.';
     private const OPEN=['preparado','draft','sent','viewed'];
+    private const INVITED=['sent','viewed'];
     private const TERMINAL=['signed','expired','cancelled'];
     private const PUBLIC_FIELDS='idenvio,revisao,referencia,uuid,situacao,original_hash,final_hash,assinado_em,vinculado,criado_em,whatsapp_situacao';
 
@@ -32,6 +33,14 @@ final class ContractSignatures
     public static function matchesRevision(array $contract,array $attempt):bool
     {
         return hash_equals($attempt['revisao_hash'],self::fingerprint($contract));
+    }
+
+    public function hasCurrentInvitation(array $contract):bool
+    {
+        $attempt=$this->db->row('SELECT uuid,situacao,revisao_hash FROM '.$this->db->table('assinatura_envios').
+            ' WHERE idcontrato=%d AND codcoligada=%d AND idaditivo IS NULL ORDER BY revisao DESC LIMIT 1',
+            [(int)$contract['idcontrato'],(int)$contract['codcoligada']]);
+        return !empty($attempt['uuid'])&&in_array($attempt['situacao'],self::INVITED,true)&&self::matchesRevision($contract,$attempt);
     }
 
     public function listing(int $id,?int $addendum=null):array
@@ -364,7 +373,7 @@ final class ContractSignatures
             $order=['preparado'=>0,'draft'=>1,'sent'=>2,'viewed'=>3];
             if(isset($order[$status])&&$order[$status]<($order[$row['situacao']]??0))return;
             $values=['uuid'=>$uuid,'situacao'=>$status,'assinado_em'=>$signed,'final_hash'=>$final,'pedido_json'=>null,'consultar_apos'=>gmdate('Y-m-d H:i:s',time()+3600)];
-            if(in_array($status,['sent','viewed'],true)&&in_array($row['situacao'],['preparado','draft'],true)
+            if(in_array($status,self::INVITED,true)&&in_array($row['situacao'],['preparado','draft'],true)
                 &&$row['whatsapp_situacao']===null&&Settings::whatsAppEnabled(Settings::read())){
                 $values['whatsapp_situacao']='pendente';
                 $values['whatsapp_tentar_em']=gmdate('Y-m-d H:i:s');
@@ -385,6 +394,10 @@ final class ContractSignatures
                 $this->db->audit($table,$target,'assinatura_eletronica',null,['idenvio'=>$id,'original_hash'=>$known['original_hash'],'final_hash'=>$final],hash('sha256',$row['referencia'].':'.$status));
             }
             $this->db->update('assinatura_envios',$id,$values);
+            if(!$addendum&&$c['status']==='ativo'&&!$c['excluido_em']&&!ContractText::signed($c)&&$status!=='signed'
+                &&in_array($status,self::INVITED,true)!==in_array($row['situacao'],self::INVITED,true)){
+                EducbankOutbox::changed($this->db,'contratos',$cid);
+            }
             if($row['situacao']!==$status)$this->db->audit('assinatura_envios',$id,'situacao_assinatura',['situacao'=>$row['situacao']],['situacao'=>$status,'uuid'=>$uuid],hash('sha256',$row['referencia'].':'.$status));
         }));
         if($status==='signed'&&$known['idaditivo']===null){

@@ -4,7 +4,7 @@ require __DIR__.'/sqlite-bootstrap.php';require dirname(__DIR__).'/autoload.php'
 use EducacionalERP\Infrastructure\Database\{Database,Installer};
 use EducacionalERP\Infrastructure\WordPress\Access;
 use EducacionalERP\Infrastructure\Educbank\Settings;
-use EducacionalERP\Application\{CatalogService,AcademicService,Operations,StudentWorkflow,EducbankIntegration,EducbankPayload,ContractDiscounts,FinanceService,EnrollmentLifecycle,Coligadas};
+use EducacionalERP\Application\{CatalogService,AcademicService,Operations,StudentWorkflow,EducbankIntegration,EducbankPayload,ContractSignatures,ContractDiscounts,FinanceService,EnrollmentLifecycle,Coligadas};
 use EducacionalERP\Domain\RuleViolation;
 Access::install();$db=new Database($wpdb);$ops=new Operations($db);$cat=new CatalogService($db,$ops);$academic=new AcademicService($db,$ops);$flow=new StudentWorkflow($db,$ops,$cat,$academic);$integration=new EducbankIntegration($db);
 function ek():string{return bin2hex(random_bytes(16));}
@@ -50,8 +50,31 @@ $integration->backlog(['codperiodo'=>$period],ek());$integration->process(1,10);
 ec(count($GLOBALS['eb_requests'])===$beforeEnrollment,'Processamento e inclusão do período não enviam contrato sem assinatura');
 $db->query('UPDATE '.$db->table('educbank_fila')." SET status='pendente'");$integration->process(1,10);
 ec(count($GLOBALS['eb_requests'])===$beforeEnrollment&&count($integration->listing(1,'espera_assinatura')['items'])===3,'Fila antiga pendente é bloqueada antes de qualquer envio');
-signE($contract);
-ec(count($integration->listing(1,'pendente')['items'])===3&&count($GLOBALS['eb_requests'])===$beforeEnrollment,'Registrar assinatura libera todos os envios sem HTTP na transação');
+$signature=new ContractSignatures($db);
+$fingerprint=new ReflectionMethod($signature,'fingerprint');
+$applySignature=new ReflectionMethod($signature,'apply');
+$createdAt='2026-11-30 12:00:00';
+$revisionHash=$fingerprint->invoke(null,$db->get('contratos',$contract));
+$pdfHash=hash('sha256','Contrato Educbank de teste');
+$attemptFields=['idcontrato'=>$contract,'api_base'=>'https://signing.example.test','original_hash'=>$pdfHash,
+    'revisao_hash'=>$revisionHash,'responsavel_nome'=>'Maria','consultar_apos'=>$createdAt];
+$prepared=$db->insert('assinatura_envios',$attemptFields+['referencia'=>'envio-educbank-1','revisao'=>1]);
+$summary=['uuid'=>'a0000000-0000-0000-0000-000000000010','external_ref'=>'envio-educbank-1',
+    'issued_sha256'=>$pdfHash,'source'=>'erp_pdf','is_signed'=>false];
+$applySignature->invoke($signature,$db->get('assinatura_envios',$prepared),$summary+['status'=>'draft']);
+$integration->process(1,10);
+ec(count($integration->listing(1,'espera_assinatura')['items'])===3&&count($GLOBALS['eb_requests'])===$beforeEnrollment,
+    'Contrato em rascunho no provedor não libera os envios');
+$applySignature->invoke($signature,$db->get('assinatura_envios',$prepared),$summary+['status'=>'sent']);
+ec(count($integration->listing(1,'pendente')['items'])===3&&count($GLOBALS['eb_requests'])===$beforeEnrollment,
+    'Confirmação do envio para assinatura libera o lote sem HTTP Educbank na transação');
+$applySignature->invoke($signature,$db->get('assinatura_envios',$prepared),$summary+['status'=>'cancelled']);
+$integration->process(1,10);
+ec(count($integration->listing(1,'espera_assinatura')['items'])===3&&count($GLOBALS['eb_requests'])===$beforeEnrollment,
+    'Convite cancelado antes do cron bloqueia a primeira emissão');
+$latest=$db->insert('assinatura_envios',$attemptFields+['referencia'=>'envio-educbank-2','revisao'=>2]);
+$latestSummary=array_replace($summary,['uuid'=>'a0000000-0000-0000-0000-000000000011','external_ref'=>'envio-educbank-2']);
+$applySignature->invoke($signature,$db->get('assinatura_envios',$latest),$latestSummary+['status'=>'viewed']);
 $GLOBALS['eb_http_error']=['code'=>400,'body'=>json_encode(['title'=>'One or more validation errors occurred.','errors'=>['showCanceledEnrollments'=>["The value '1' is not valid."]]])];$integration->process(1,1);$failed=jobs('matricula')[0];ec($failed['status']==='erro'&&str_contains($failed['erro'],'ao consultar matrículas')&&str_contains($failed['erro'],'showCanceledEnrollments'),'Fila persiste o campo e motivo devolvidos pelo HTTP 400');ec($GLOBALS['eb_remote']['enrollment']===[]&&count(jobs('fatura'))===2,'Erro de consulta não cria matrícula remota e preserva as mensalidades locais');$integration->retry((int)$failed['idintegracao']);
 // A valid format does not prove a CEP exists in the provider's postal database.
 $GLOBALS['eb_rejected_zip']='80240091';$db->update('pessoas',$rf,['cep'=>'80240-091']);$integration->process(1,10);$failed=jobs('matricula')[0];$payerCode=$db->get('pessoas',$rf)['codigo_pessoa'];
@@ -59,12 +82,15 @@ ec($failed['status']==='erro'&&str_contains($failed['erro'],'HTTP 404 ao criar m
 ec(str_contains($failed['erro'],'Responsável financeiro: código '.$payerCode)&&str_contains($failed['erro'],'Pessoas > Endereço')&&str_contains($failed['erro'],'sandbox'),'Erro identifica o código do responsável, campo e ambiente para conferência');
 ec($db->get('pessoas',$rf)['cep']==='80240-091'&&$GLOBALS['eb_remote']['enrollment']===[]&&$GLOBALS['eb_remote']['invoice']===[],'CEP recusado não é substituído, não marca integração e mantém faturas aguardando');
 $db->update('pessoas',$rf,['cep'=>'80010-000']);ec(jobs('matricula')[0]['status']==='pendente','Correção do endereço reenfileira a matrícula automaticamente');
-$integration->process(1,10);ec(count($GLOBALS['eb_remote']['enrollment'])===1&&count($GLOBALS['eb_remote']['invoice'])===2,'Correção do CEP cria matrícula antes das duas faturas sem duplicação');$remote=array_values($GLOBALS['eb_remote']['invoice'])[0];$remoteM=array_values($GLOBALS['eb_remote']['enrollment'])[0];
+$integration->process(1,10);ec(count($GLOBALS['eb_remote']['enrollment'])===1&&count($GLOBALS['eb_remote']['invoice'])===2,'Correção do CEP cria matrícula antes das duas faturas sem duplicação');
+ec($db->get('contratos',$contract)['assinado_em']===null,'Faturas são emitidas com convite confirmado e assinatura ainda pendente');
+$remote=array_values($GLOBALS['eb_remote']['invoice'])[0];$remoteM=array_values($GLOBALS['eb_remote']['enrollment'])[0];
 ec($remoteM['guardians'][0]['address']['zipCode']==='80010000'&&$remote['payer']['address']['zipCode']==='80010000','CEP corrigido é enviado sem máscara na matrícula e fatura');unset($GLOBALS['eb_rejected_zip']);
 ec($remoteM['academicProgram']==='EF:6'&&$remoteM['academicYear']===2028&&$remoteM['guardians'][0]['document']==='52998224725','Matrícula envia série, ano, aluno e responsável financeiro');
 ec($remote['items'][0]['enrollmentId']===$remoteM['id']&&$remote['items'][0]['studentExternalId']==='001234'&&$remote['companyCnpj']==='11222333000181','Fatura aponta matrícula, RA e CNPJ corretos');
 ec($remote['items'][0]['valueCents']===100000&&$remote['items'][0]['fixedDiscountCents']===10000&&$remote['earlyPaymentDiscounts']===[['days'=>0,'valueCents'=>5000]],'Original, bolsa e pontualidade enviados separados, em centavos');ec($remote['paymentFine']['overdueFine']===0.02&&$remote['paymentFine']['dailyInterest']===0.0003,'Percentuais convertidos sem confundir juros diários e multa');
 $firstRequest=$GLOBALS['eb_requests'][0];ec(str_starts_with($firstRequest[0],'https://escola-teste.api.sandbox.educbank.com.br/')&&$firstRequest[1]['headers']['Authorization']==='Bearer sandbox-secret-token'&&$firstRequest[1]['redirection']===0,'Sandbox, token e HTTPS corretos, sem redirecionar credencial');
+signE($contract);
 $before=count($GLOBALS['eb_requests']);foreach(jobs() as $job)$integration->retry((int)$job['idintegracao']);$integration->process(1,10);ec(count($GLOBALS['eb_requests'])===$before,'Reprocessar conteúdo já sincronizado não cria nem atualiza novamente');
 $title=(int)jobs('fatura')[0]['idlancamento'];$db->update('lancamentos',$title,['vencimento'=>'2028-03-15']);
 $GLOBALS['eb_rejected_zip']='80010000';$GLOBALS['eb_postal_message']='CEP não encontrado. '.str_repeat('Validação inválida çã. ',40);$integration->process(1,10);$failedInvoice=jobs('fatura')[0];
@@ -87,20 +113,24 @@ $other=$db->insert('coligadas',['nome'=>'OUTRA ESCOLA','razao_social'=>'OUTRA ES
 $deferredPerson=ea('pessoas',['email'=>'fixture-educbank-0@example.test','nome'=>'Aluno Contrato Pendente','data_nascimento'=>'2018-01-01']);$deferredStudent=ea('alunos',['codpessoa'=>$deferredPerson,'ra'=>'007777']);$cat->link($deferredStudent,['codpessoa_responsavel'=>$rf,'parentesco'=>'mae','responsavel_financeiro'=>1],ek());$deferred=$db->atomic(function()use($academic,$deferredStudent,$period,$class){$m=$academic->placeInside($deferredStudent,$period,$class,ek());return $m+$academic->createContractInside((int)$m['idmatricula'],['quantidade_parcelas'=>2,'primeiro_vencimento'=>'2028-06-10'],ek(),true);});ec(!array_filter(jobs('fatura'),fn($r)=>(int)$r['idmatricula']===(int)$deferred['idmatricula']),'Contrato de rematrícula pendente não gera faturas');$deferredId=(int)$deferred['idcontrato'];$deferredEnrollment=(int)$deferred['idmatricula'];
 $integration->process(1,10);
 ec((int)$db->get('contratos',$deferredId)['parcelas_geradas']===0&&count($GLOBALS['eb_remote']['enrollment'])===3,'Rematrícula sem assinatura permanece sem parcelas e sem matrícula remota');
-$signature=new \EducacionalERP\Application\ContractSignatures($db);
-$fingerprint=new ReflectionMethod($signature,'fingerprint');
 $time='2026-11-30 12:00:00';$uuid='a0000000-0000-0000-0000-000000000001';$hash=hash('sha256','Contrato de teste');
 $attempt=$db->insert('assinatura_envios',['idcontrato'=>$deferredId,'revisao'=>1,'referencia'=>'assinatura-educbank',
  'api_base'=>'https://signing.example.test','uuid'=>$uuid,'situacao'=>'sent','original_hash'=>$hash,
  'revisao_hash'=>$fingerprint->invoke(null,$db->get('contratos',$deferredId)),'responsavel_nome'=>'Maria','consultar_apos'=>$time]);
+$upgradeLock=(new ReflectionMethod($integration,'queueLock'))->invoke($integration,[1,'sandbox','escola-teste']);
+delete_option($upgradeLock.'_liberar_envios_confirmados');
+$integration->process(1,10);
+ec((int)$db->get('contratos',$deferredId)['parcelas_geradas']===1&&$db->get('contratos',$deferredId)['assinado_em']===null
+    &&count(array_filter(jobs('fatura'),fn($r)=>(int)$r['idmatricula']===$deferredEnrollment))===2,
+    'Atualização recupera convite já enviado e gera parcelas de rematrícula antes da assinatura');
 $message=['uuid'=>$uuid,'status'=>'signed','is_signed'=>true,'event'=>'contract.signed','event_id'=>$uuid.':signed',
  'external_ref'=>'assinatura-educbank','issued_sha256'=>$hash,'signed_at'=>$time,'pdf_sha256'=>hash('sha256','Contrato assinado')];
 wp_set_current_user(0);
 $signature->receive($db->get('assinatura_envios',$attempt),$message);
 $queued=jobs();$signature->receive($db->get('assinatura_envios',$attempt),$message);
-ec($db->get('contratos',$deferredId)['assinado_em']===$time&&jobs()===$queued,'Confirmação eletrônica libera a fila e repetição mantém a mesma intenção');
+ec($db->get('contratos',$deferredId)['assinado_em']===$time&&jobs()===$queued,'Confirmação eletrônica mantém a assinatura registrada e repetição preserva a mesma intenção');
 $integration->process(1,10);
-ec((int)$db->get('contratos',$deferredId)['parcelas_geradas']===1&&count(array_filter(jobs('fatura'),fn($r)=>(int)$r['idmatricula']===$deferredEnrollment))===2,'Processamento automático gera parcelas de rematrícula sem ação do Financeiro');
+ec((int)$db->get('contratos',$deferredId)['parcelas_geradas']===1&&count(array_filter(jobs('fatura'),fn($r)=>(int)$r['idmatricula']===$deferredEnrollment))===2,'Confirmação posterior da assinatura reaproveita as parcelas já geradas');
 $integration->process(1,10);$beforeRetry=count($GLOBALS['eb_requests']);$integration->process(1,10);
 wp_set_current_user(1);
 $created=array_values(array_filter(jobs(),fn($r)=>(int)$r['idmatricula']===$deferredEnrollment));
