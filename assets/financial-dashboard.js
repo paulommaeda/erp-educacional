@@ -61,7 +61,8 @@
       card('Inadimplência bruta','inadimplencia_bruta',totals,'overdue',percent(totals.taxa_inadimplencia_bruta)+' da base vencida · Sem pontualidade'),
       card('Inadimplência líquida','inadimplencia_liquida',totals,'net',percent(totals.taxa_inadimplencia_liquida)+' da base vencida · Com pontualidade')
     );
-    const balance=el('p','A receber: '+money(totals.a_receber_bruto)+' sem pontualidade · '+money(totals.a_receber_liquido)+' com pontualidade · '+totals.parcelas_vencidas+' parcelas vencidas de '+totals.parcelas+' consultadas.','erp-dashboard-balance');
+    const educbankFee=0.0736;
+    const balance=el('p','A receber: '+money(Number(totals.a_receber_liquido)*(1-educbankFee)),'erp-dashboard-balance');
     summaryPanel.replaceChildren(caption,cards,balance);result.replaceChildren();
     if(!data.competencias.length)result.append(el('p','Nenhum lançamento encontrado para estes filtros.','erp-feedback'));
     else{

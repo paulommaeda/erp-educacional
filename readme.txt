@@ -2,7 +2,7 @@
 Contributors: paulommaeda
 Requires at least: 6.4
 Requires PHP: 8.1
-Stable tag: 0.19.96
+Stable tag: 0.19.97
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,9 @@ Pessoas, alunos, responsáveis, matrículas, períodos, turmas, planos de pagame
 Instale o ZIP mantendo a pasta erp-educacional. Faça backup antes de atualizar. Para migrações, abra ERP > Configurações.
 
 == Changelog ==
+
+= 0.19.97 =
+* Linha A receber na Gestão financeira mostra o saldo com pontualidade descontado da taxa de 7,36% do Educbank.
 
 = 0.19.96 =
 * Educbank libera matrículas e faturas de contratos ativos após a confirmação do envio para assinatura.

@@ -1,4 +1,4 @@
-# ERP Educacional - 0.19.96
+# ERP Educacional - 0.19.97
 
 Em **Contratos**, abra o contrato do aluno, selecione **Termos aditivos** e confira o documento preenchido antes de enviar para assinatura. Acesse **Modelos de aditivo** para configurar textos reutilizáveis e consultar os shortcodes. O valor líquido usa os descontos incondicionais e as bolsas, sem abater a pontualidade. Cada aditivo tem um PDF e uma assinatura próprios.
 
