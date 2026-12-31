@@ -12,18 +12,20 @@ O ERP Educacional usa o [repositório do plugin](https://github.com/paulommaeda/
 
 ## Verificações no GitHub
 
-O fluxo `.github/workflows/validar-erp.yml` roda em propostas para a `main` e em cada envio à `main`. O token tem somente leitura de conteúdo. As ações são fixadas por commit e o binário do Gitleaks é verificado por SHA-256. Quando atualizar uma dependência, confira origem, versão e hash. A busca verifica a árvore atual e os commits da alteração com os valores ocultos nos logs.
+O fluxo `.github/workflows/validar-erp.yml` roda em propostas para a `main` e em cada envio à `main`. O token tem somente leitura de conteúdo. As ações são fixadas por commit e o binário do Gitleaks é verificado por SHA-256. Quando atualizar uma dependência, confira origem, versão e hash. A busca verifica a árvore atual e os commits da alteração com os valores ocultos nos logs. As duas exceções em `.gitleaks.toml` combinam a regra, o caminho e a linha exata de um exemplo de idempotência e de um identificador de campo. Nenhuma pasta é dispensada.
 
 - A validação de versão rejeita divergências, ausências, duplicidades e formato inválido. Ela admite a mesma versão para propostas internas.
 - O PHP de 8.1 a 8.5 passa pela análise de sintaxe de todos os arquivos rastreados e pela suíte isolada. O PHP 8.1 é o mínimo e o 8.5 é a versão de produção informada.
 - O Node.js 24 verifica a sintaxe e executa todos os arquivos `tests/*.cjs` com o jsdom do arquivo de dependências travadas. Os atalhos do `package.json` cobrem somente parte dos testes.
 - Os arquivos são executados em processos separados. Falha, interrupção, ausência de saída ou aviso explícito de teste pulado impedem o sucesso da suíte. O resumo de cada execução identifica os testes de integração que ficaram de fora.
 
-Para repetir localmente, use uma cópia isolada do repositório, PHP CLI com DOM, fileinfo, GD, intl, mbstring, OpenSSL, PDO SQLite, SQLite3 e ZIP, além do Node.js 24. Execute na raiz do projeto.
+Para repetir localmente, use uma cópia isolada do repositório, PHP CLI com DOM, fileinfo, GD, intl, mbstring, OpenSSL, PDO SQLite, SQLite3 e ZIP, além do Node.js 24. O teste `fluent-brevo.php` usa o código oficial do FluentSMTP com transporte simulado e sem credenciais. Execute na raiz do projeto, com uma pasta de dependências descartável ao lado.
 
 ```sh
 node --test .github/ci/versao.test.cjs
-node .github/ci/testes.cjs php
+git clone --no-checkout https://github.com/WPManageNinja/fluent-smtp.git ../fluent-smtp-teste
+git -C ../fluent-smtp-teste checkout --detach 134bc3cf610cc4546dc0fe3e23d1409b12e54e97
+node .github/ci/testes.cjs php ../fluent-smtp-teste
 npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 node .github/ci/testes.cjs js
 ```
