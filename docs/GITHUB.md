@@ -1,29 +1,51 @@
 # Atualizações pelo GitHub
 
-Repositório: https://github.com/paulommaeda/erp-educacional
-Branch de distribuição: main. Slug/pasta: erp-educacional.
+O ERP Educacional usa o [repositório do plugin](https://github.com/paulommaeda/erp-educacional) e o Plugin Update Checker 5.7 (licença MIT em `plugin-update-checker/license.txt`). O arquivo `src/Infrastructure/WordPress/Updates.php` seleciona a branch `main`. O pacote deve manter a pasta `erp-educacional` e todos os arquivos do plugin.
 
-O plugin inclui Plugin Update Checker v5.7, de YahnisElsts, sob licença MIT (plugin-update-checker/license.txt). Inicializa em plugins_loaded e integra a verificação à tela Plugins do WordPress. O repositório é público e não exige token.
+## Revisão de cada entrega
 
-## Primeira instalação
-Instale manualmente o ZIP 0.8.2 substituindo a versão instalada, sem desinstalar. A partir daí, consulte Plugins > ERP Educacional > Verificar atualizações. A versão disponível só será oferecida quando superior à instalada. Checagem periódica não significa instalação automática; o administrador controla a atualização no WordPress.
+1. Parta da `main` atual, faça uma alteração por branch e abra um pull request para `main`. Descreva riscos, testes, pendências e reversão. Uma revisão de processo ou documentação mantém o número de versão.
+2. Verifique o resultado **Validação do ERP** e os testes de homologação pertinentes. A validação automática não publica, não instala e não acessa o WordPress da escola.
+3. Para distribuir uma versão solicitada, atualize na branch o cabeçalho `Version` e a constante `EDERP_VERSION` em `erp-educacional.php`, o `Stable tag` em `readme.txt`, o changelog e o README. O número precisa ser superior ao da versão distribuída. Aguarde as verificações do último commit.
+4. Obtenha a aprovação explícita de Paulo para o conteúdo final de cada entrega. Somente então integre o pull request à `main`. Não use envio direto nem merge automático. Uma alteração após a aprovação requer nova revisão.
+5. Confira no GitHub a versão nos três campos e o resultado na `main`. Para consultar sem aguardar a verificação periódica, abra **Plugins → ERP Educacional → Verificar atualizações**. A instalação segue as configurações do WordPress, inclusive a opção de atualizações automáticas do site.
 
-## Próximas versões
-1. Altere Version e EDERP_VERSION em erp-educacional.php, Stable tag em readme.txt e changelog.
-2. Teste antes de publicar. Use branches separadas para desenvolvimento; main deve conter apenas versões prontas.
-3. Publique os arquivos completos na raiz de main, incluindo plugin-update-checker, assets e src.
-4. Confira a atualização em homologação antes de aplicar em produção.
+## Verificações no GitHub
 
-A integração usa main diretamente; não depende de GitHub Releases. O pacote GitHub é reconhecido pelo PUC para manter o diretório erp-educacional.
+O fluxo `.github/workflows/validar-erp.yml` roda em propostas para a `main` e em cada envio à `main`. O token tem somente leitura de conteúdo. As ações são fixadas por commit e o binário do Gitleaks é verificado por SHA-256. Quando atualizar uma dependência, confira origem, versão e hash. A busca verifica a árvore atual e os commits da alteração com os valores ocultos nos logs.
 
-## Disponibilidade no WordPress
+- A validação de versão rejeita divergências, ausências, duplicidades e formato inválido. Ela admite a mesma versão para propostas internas.
+- O PHP de 8.1 a 8.5 passa pela análise de sintaxe de todos os arquivos rastreados e pela suíte isolada. O PHP 8.1 é o mínimo e o 8.5 é a versão de produção informada.
+- O Node.js 24 verifica a sintaxe e executa todos os arquivos `tests/*.cjs` com o jsdom do arquivo de dependências travadas. Os atalhos do `package.json` cobrem somente parte dos testes.
+- Os arquivos são executados em processos separados. Falha, interrupção, ausência de saída ou aviso explícito de teste pulado impedem o sucesso da suíte. O resumo de cada execução identifica os testes de integração que ficaram de fora.
 
-Uma versão concluída deve ser publicada na `main` para que o WordPress possa encontrá-la. Abrir uma proposta de alteração ou enviar o código apenas a uma branch de desenvolvimento não atualiza o canal de distribuição. A exceção é uma entrega solicitada expressamente apenas para revisão.
+Para repetir localmente, use uma cópia isolada do repositório, PHP CLI com DOM, fileinfo, GD, intl, mbstring, OpenSSL, PDO SQLite, SQLite3 e ZIP, além do Node.js 24. Execute na raiz do projeto.
 
-Depois da publicação, confirme remotamente `Version` e `EDERP_VERSION` em `erp-educacional.php` e `Stable tag` em `readme.txt`. Os três devem identificar a nova versão, maior que a anterior. Mantenha os arquivos completos do plugin na raiz da branch e a pasta `erp-educacional` no ZIP.
+```sh
+node --test .github/ci/versao.test.cjs
+node .github/ci/testes.cjs php
+npm ci --prefix tests --ignore-scripts --no-audit --no-fund
+node .github/ci/testes.cjs js
+```
 
-A consulta automática do atualizador ocorre periodicamente, por padrão a cada 12 horas. Para consultar uma versão recém-publicada imediatamente, abra **Plugins → ERP Educacional → Verificar atualizações**. O WordPress só oferece versões superiores à instalada; uma versão já instalada não deve reaparecer como atualização pendente.
+### Homologação com WordPress e banco
 
-As orientações de entrega também estão em `AGENTS.md`, para que as próximas versões concluídas mantenham esse fluxo.
+Os arquivos `tests/wordpress-*.php` (exceto o auxiliar `wordpress-migration-fixtures.php`) e `tests/scholarship-requests.php` exigem uma instalação descartável com MySQL ou MariaDB. O fluxo lista esses arquivos como **não executados**. Os testes `contract-repricing.php` e `contract-rescheduling.php` rodam com SQLite e também admitem o ambiente WordPress. Os arquivos `mail-bootstrap.php`, `sqlite-bootstrap.php` e as fixtures são arquivos de apoio.
 
-Se o repositório se tornar privado, configure uma credencial de leitura na constante EDERP_GITHUB_TOKEN do wp-config.php do site. Nunca inclua tokens nos arquivos do repositório ou no ZIP.
+Para a integração, use um banco exclusivo de testes, dados fictícios e transportes simulados para e-mail e serviços externos. Desative tarefas e saídas para as integrações reais. Configure `EDERP_TEST_DATABASE` como `true` apenas no WordPress descartável e indique seu `wp-load.php` em `EDERP_TEST_BOOTSTRAP` apenas no processo de teste. Leia os requisitos de cada arquivo antes de executar `php tests/nome-do-teste.php`. Algumas suítes criam, restauram ou excluem dados. Nunca aponte esses testes para o site em uso.
+
+## Proteção da branch
+
+O arquivo de fluxo registra resultados. Para tornar o bloqueio obrigatório, um administrador do repositório deve criar ou ajustar uma regra para `main` em **Settings → Rules → Rulesets**, depois que o fluxo estiver visível. Exija pull request, o resultado **Validação do ERP**, bloqueio de exclusão e de envio forçado. Confira se há exceções que permitam contornar as regras. Valide primeiro com uma proposta sem mudanças funcionais.
+
+Se houver outro revisor habilitado, exija revisão e descarte aprovações desatualizadas. Em repositório com um único mantenedor, exigir aprovação de terceiro sem um revisor disponível pode travar os merges. Preserve a decisão de publicação com Paulo e registre a aprovação da versão antes do merge. Revise quem tem permissão para alterar workflows e regras.
+
+## Instalação, credenciais e reversão
+
+Na primeira instalação, use o ZIP revisado em **Plugins → Adicionar plugin → Enviar plugin**. Para atualizar manualmente, substitua a versão existente sem desinstalar o ERP.
+
+Um repositório público dispensa token. Se o repositório se tornar privado, configure no servidor a constante `EDERP_GITHUB_TOKEN` no `wp-config.php`, antes do carregamento do WordPress. Use um token de leitura de conteúdo restrito a esse repositório e guarde o segredo fora do código versionado, do ZIP e dos logs. Esse token é usado pelo atualizador e não é necessário para executar as verificações.
+
+Antes de instalar uma versão que altere dados, guarde o pacote anterior e valide a restauração do banco, arquivos, documentos privados e configuração original, com as chaves preservadas, em ambiente isolado. Confira login administrativo, documentos, permissões e fluxos afetados. Mantenha e-mails, cobranças, agendamentos e integrações de produção desconectados da cópia.
+
+Uma proposta ainda sem merge pode ser fechada sem efeito no site. Após o merge, use um PR de reversão sujeito às mesmas verificações. Reverter a `main` não reverte um plugin já instalado. Com banco compatível, reinstale o pacote anterior testado sem desinstalar o plugin. Para migrações, planeje também a reconciliação de dados recebidos desde o backup antes de qualquer restauração.
