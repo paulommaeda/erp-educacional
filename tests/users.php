@@ -17,12 +17,12 @@ okU(get_userdata($uid)->user_pass==='New!Pass987654','nova senha encaminhada à 
 $audit=wp_json_encode($db->rows('SELECT * FROM '.$db->table('auditoria')));okU(!str_contains($audit,'New!Pass987654'),'auditoria não guarda senha');
 denyU(fn()=>$service->update($uid,['email'=>'stale@example.test','version'=>$version],kU()),'versão antiga rejeitada');
 denyU(fn()=>$service->update(1,['password'=>'BreakAdmin12345','version'=>$version],kU()),'secretaria não altera administrador');
-denyU(fn()=>$service->update($secretary,['password'=>'BreakStaff12345','version'=>$version],kU()),'secretaria não altera conta operacional');
+denyU(fn()=>$service->update($secretary,['password'=>'Aa1!'.bin2hex(random_bytes(12)),'version'=>$version],kU()),'secretaria não altera conta operacional');
 $version=$service->listing(['search'=>'familia'])['items'][0]['version'];denyU(fn()=>$service->update($uid,['roles'=>['administrator'],'version'=>$version],kU()),'elevação por campos extras bloqueada');
 $other=wp_insert_user(['user_login'=>'outro','user_email'=>'ocupado@example.test','role'=>'erp_pessoa']);denyU(fn()=>$service->update($uid,['email'=>'ocupado@example.test','version'=>$version],kU()),'e-mail duplicado rejeitado');
 denyU(fn()=>$service->update($uid,['password'=>'curta','version'=>$version],kU()),'senha curta rejeitada');
 $GLOBALS['test_update_error']=new WP_Error('fail','Falha simulada');denyU(fn()=>$service->update($uid,['email'=>'falha@example.test','version'=>$version],kU()),'falha WordPress propagada');unset($GLOBALS['test_update_error']);okU($db->get('pessoas',$person)['email']==='novo@example.test','falha reverte e-mail da pessoa');
-wp_set_current_user(1);MenuPolicy::save(['role'=>'erp_secretaria','menus'=>['usuarios'],'user_permissions'=>['email']]);wp_set_current_user($secretary);denyU(fn()=>$service->update($uid,['password'=>'Revoked1234567','version'=>$version],kU()),'revogação de senha vale na API');
+wp_set_current_user(1);MenuPolicy::save(['role'=>'erp_secretaria','menus'=>['usuarios'],'user_permissions'=>['email']]);wp_set_current_user($secretary);denyU(fn()=>$service->update($uid,['password'=>'Aa1!'.bin2hex(random_bytes(12)),'version'=>$version],kU()),'revogação de senha vale na API');
 okU(!UserPermissions::can('switch'),'acesso assistido removido do ERP');
 wp_set_current_user($uid);denyU(fn()=>$service->listing([]),'pessoa sem permissão não lista usuários');echo "$n verificações aprovadas\n";
 

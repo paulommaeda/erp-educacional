@@ -1,12 +1,11 @@
 # Entrega de versões do ERP Educacional
 
-O usuário recebe as novas versões pela tela de atualizações do WordPress. O canal de distribuição é a branch `main` do repositório `paulommaeda/erp-educacional`, configurada em `src/Infrastructure/WordPress/Updates.php`.
+O WordPress consulta a `main` de `paulommaeda/erp-educacional` por meio de `src/Infrastructure/WordPress/Updates.php`. Trate essa branch como canal de distribuição em produção.
 
-O usuário autorizou expressamente a liberação da versão 0.19.14 e das próximas correções deste ERP que forem concluídas e testadas nesse canal. Essa autorização de publicação vale para as próximas entregas, até instrução contrária. A instalação de cada versão segue as configurações do WordPress do usuário.
-
-- Desenvolva em uma branch separada e execute as verificações apropriadas à alteração.
-- Para entregar uma versão concluída, publique os arquivos testados na `main`, respeitando as proteções e verificações do repositório. Uma branch de desenvolvimento ou uma proposta em rascunho, por si só, não disponibiliza uma atualização no WordPress. Se o usuário pedir expressamente apenas revisão, mantenha a entrega em revisão.
-- Incremente `Version` e `EDERP_VERSION` em `erp-educacional.php`, `Stable tag` em `readme.txt`, o changelog e a versão apresentada no README. A versão precisa ser maior que a publicada anteriormente para ser oferecida como atualização.
-- Preserve o atualizador, a branch `main` e a pasta/slug `erp-educacional` nos pacotes.
-- Após publicar, confirme a versão lida remotamente na `main` e o resultado da publicação. Informe como disparar a consulta imediata em **Plugins → ERP Educacional → Verificar atualizações**.
-- Registre as verificações realizadas e qualquer validação pendente no WordPress/MySQL. Publicar uma versão para consulta pelo atualizador e instalar essa versão no site são ações distintas.
+- Trabalhe em uma branch separada para cada etapa e abra um pull request para revisão. Não envie commits diretamente à `main` nem habilite merge automático.
+- Aguarde a aprovação explícita de Paulo para publicar cada versão e para incorporar alterações à `main`. A autorização vale somente para o conteúdo revisado. Uma nova alteração exige nova revisão. Testes aprovados não autorizam a publicação.
+- Para uma proposta em revisão, preserve a versão. Quando for solicitado preparar uma versão, atualize `Version`, `EDERP_VERSION`, `Stable tag`, changelog e README na branch antes da aprovação final. A versão distribuída deve ser superior à instalada.
+- Execute as verificações específicas da alteração e acompanhe a **Validação do ERP** do GitHub. Informe resultados, verificações que dependem de WordPress/MySQL, riscos e como reverter. Não trate testes omitidos como aprovados. Use apenas dados fictícios em ambientes descartáveis.
+- Antes de migrar dados em produção, valide backup e restauração em homologação. Não altere os salts do WordPress. Exclusão de fotos, documentos ou dados exige confirmação específica.
+- Preserve o atualizador, a branch de distribuição, o slug e a pasta `erp-educacional`. Após uma publicação autorizada, confira remotamente os três números de versão e informe como consultar **Plugins → ERP Educacional → Verificar atualizações**. Instalar no site é uma ação separada.
+- Siga o procedimento de revisão e recuperação em [docs/GITHUB.md](docs/GITHUB.md).
