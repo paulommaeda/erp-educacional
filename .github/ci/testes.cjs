@@ -35,7 +35,9 @@ for (const key of Object.keys(env)) if (key.startsWith('EDERP_')) delete env[key
 const failed = [];
 for (const file of tests) {
   const args = php ? ['-d', 'zend.assertions=1', '-d', 'assert.exception=1'] : ['--unhandled-rejections=strict'];
-  const result = spawnSync(php ? 'php' : process.execPath, [...args, 'tests/' + file],
+  args.push('tests/' + file);
+  if (file === 'fluent-brevo.php' && process.argv[3]) args.push(process.argv[3]);
+  const result = spawnSync(php ? 'php' : process.execPath, args,
     { env, timeout: 90000, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
   const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
   const skipped = /^\s*(?:skip(?:ped)?|não executado|pulado)\b/im.test(output);

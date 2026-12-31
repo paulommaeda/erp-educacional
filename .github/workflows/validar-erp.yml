@@ -45,8 +45,15 @@ jobs:
         shell: bash
         run: |
           git ls-files -z -- '*.php' | xargs -0 -n1 php -n -l
+      - name: Obter o FluentSMTP usado pelo teste de transporte simulado
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WPManageNinja/fluent-smtp
+          ref: 134bc3cf610cc4546dc0fe3e23d1409b12e54e97
+          path: .ci-deps/fluent-smtp
+          persist-credentials: false
       - name: Executar testes PHP avulsos e com SQLite
-        run: node .github/ci/testes.cjs php
+        run: node .github/ci/testes.cjs php .ci-deps/fluent-smtp
 
   javascript:
     name: JavaScript e interface
@@ -87,9 +94,19 @@ jobs:
             -o "$pacote"
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $pacote" | sha256sum -c -
           tar -xzf "$pacote" -C "$RUNNER_TEMP" gitleaks
-          "$RUNNER_TEMP/gitleaks" dir --no-banner --redact=100 .
+          scan() {
+            local report="$RUNNER_TEMP/gitleaks-$1.json"
+            "$RUNNER_TEMP/gitleaks" "$@" --no-banner --redact=100 --report-format=json --report-path="$report" . || {
+              # Não publique trechos do arquivo nem o valor detectado.
+              if [[ -s "$report" ]]; then
+                jq -c '.[] | {File, StartLine, RuleID}' "$report"
+              fi
+              return 1
+            }
+          }
+          scan dir
           if [[ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
-            "$RUNNER_TEMP/gitleaks" git --no-banner --redact=100 --log-opts="$BASE_SHA..$HEAD_SHA" .
+            scan git --log-opts="$BASE_SHA..$HEAD_SHA"
           fi
 
   resultado:
