@@ -10,15 +10,7 @@ description = "Exemplo estático de idempotência do manual"
 condition = "AND"
 paths = ['''^docs/API\.md$''']
 regexTarget = "secret"
-regexes = ['''^operacao-uuid-unico-12345678
-
-[[rules.allowlists]]
-description = "Identificador do campo de turno no formulário de bolsas"
-condition = "AND"
-paths = ['''^src/Domain/scholarship-request-fields\.json$''']
-regexTarget = "line"
-regexes = ['''^\s*"key": "turno_fundamental_2",\s*$''']
-'']
+regexes = ['''^operacao-uuid-unico-12345678$''']
 
 [[rules.allowlists]]
 description = "Identificador do campo de turno no formulário de bolsas"
