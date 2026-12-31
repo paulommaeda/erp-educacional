@@ -12,7 +12,7 @@ O ERP Educacional usa o [repositório do plugin](https://github.com/paulommaeda/
 
 ## Verificações no GitHub
 
-O fluxo `.github/workflows/validar-erp.yml` roda em propostas para a `main` e em cada envio à `main`. O token tem somente leitura de conteúdo. As ações são fixadas por commit e o binário do Gitleaks é verificado por SHA-256. Quando atualizar uma dependência, confira origem, versão e hash. A busca verifica a árvore atual e os commits da alteração com os valores ocultos nos logs. As duas exceções em `.gitleaks.toml` combinam a regra, o caminho e a linha exata de um exemplo de idempotência e de um identificador de campo. Nenhuma pasta é dispensada.
+O fluxo `.github/workflows/validar-erp.yml` roda em propostas para a `main` e em cada envio à `main`. O token tem somente leitura de conteúdo. As ações são fixadas por commit e o binário do Gitleaks é verificado por SHA-256. Quando atualizar uma dependência, confira origem, versão e hash. A busca verifica a árvore atual e os commits da alteração com os valores ocultos nos logs. As duas exceções em `.gitleaks.toml` combinam a regra, o caminho e o texto exato do exemplo de idempotência ou do identificador de campo. Nenhuma pasta é dispensada.
 
 - A validação de versão rejeita divergências, ausências, duplicidades e formato inválido. Ela admite a mesma versão para propostas internas.
 - O PHP de 8.1 a 8.5 passa pela análise de sintaxe de todos os arquivos rastreados e pela suíte isolada. O PHP 8.1 é o mínimo e o 8.5 é a versão de produção informada.
